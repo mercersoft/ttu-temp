@@ -44,6 +44,14 @@ class VideoPlayerViewModel {
     // Joint visibility controls
     var visibleJoints: Set<VNHumanBodyPoseObservation.JointName> = Set(allJointNames)
 
+    // Cached swing analysis features (computed once after pose detection)
+    var cachedWristX: [(time: Double, value: Double)] = []
+    var cachedWristY: [(time: Double, value: Double)] = []
+    var cachedWristVelocity: [(time: Double, value: Double)] = []
+    var cachedWristAcceleration: [(time: Double, value: Double)] = []
+    var cachedElbowAngle: [(time: Double, value: Double)] = []
+    var cachedShoulderWristDistance: [(time: Double, value: Double)] = []
+
     // Body joints for tennis analysis (excluding head/face)
     static let allJointNames: [VNHumanBodyPoseObservation.JointName] = [
         .leftShoulder,
@@ -82,6 +90,14 @@ class VideoPlayerViewModel {
         filteredFrameToIndex.removeAll()
         jointFilters.removeAll()
         lastCentroid = nil
+
+        // Clear cached features
+        cachedWristX.removeAll()
+        cachedWristY.removeAll()
+        cachedWristVelocity.removeAll()
+        cachedWristAcceleration.removeAll()
+        cachedElbowAngle.removeAll()
+        cachedShoulderWristDistance.removeAll()
 
         // Observe duration and get transform
         Task {
@@ -137,6 +153,14 @@ class VideoPlayerViewModel {
         jointFilters.removeAll()
         lastCentroid = nil
 
+        // Clear cached features
+        cachedWristX.removeAll()
+        cachedWristY.removeAll()
+        cachedWristVelocity.removeAll()
+        cachedWristAcceleration.removeAll()
+        cachedElbowAngle.removeAll()
+        cachedShoulderWristDistance.removeAll()
+
         do {
             _ = try await poseService.processPoses(
                 from: asset,
@@ -167,6 +191,9 @@ class VideoPlayerViewModel {
 
             self.isProcessingPoses = false
             self.processingStatus = "Pose detection complete: \(rawPoseData.count) raw, \(filteredPoseData.count) filtered"
+
+            // Compute swing analysis features once
+            self.computeSwingFeatures()
         } catch {
             self.isProcessingPoses = false
             self.processingStatus = "Error: \(error.localizedDescription)"
@@ -351,5 +378,168 @@ class VideoPlayerViewModel {
 
     func isJointVisible(_ joint: VNHumanBodyPoseObservation.JointName) -> Bool {
         return visibleJoints.contains(joint)
+    }
+
+    // MARK: - Swing Analysis Features
+
+    /// Compute all swing analysis features and populate cache
+    private func computeSwingFeatures() {
+        // Compute base features
+        cachedWristX = computeWristXPositions()
+        cachedWristY = computeWristYPositions()
+        cachedWristVelocity = computeWristVelocities()
+        cachedWristAcceleration = computeWristAccelerations()
+        cachedElbowAngle = computeElbowAngles()
+        cachedShoulderWristDistance = computeShoulderToWristDistances()
+
+        // Verify frame interval is correct
+        if cachedWristX.count >= 3 {
+            let dt1 = cachedWristX[1].time - cachedWristX[0].time
+            let dt2 = cachedWristX[2].time - cachedWristX[1].time
+            print("Swing features computed: \(cachedWristX.count) data points")
+            print("Frame interval verification: dt between frames = \(String(format: "%.4f", dt1))s, \(String(format: "%.4f", dt2))s (expected ~\(String(format: "%.4f", 2.0/frameRate))s for frameInterval=2)")
+        } else {
+            print("Swing features computed: \(cachedWristX.count) data points")
+        }
+    }
+
+    /// Calculate angle between three points (in degrees)
+    private func calculateAngle(_ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint) -> Double {
+        let v1 = CGPoint(x: p1.x - p2.x, y: p1.y - p2.y)
+        let v2 = CGPoint(x: p3.x - p2.x, y: p3.y - p2.y)
+
+        let dot = v1.x * v2.x + v1.y * v2.y
+        let mag1 = sqrt(v1.x * v1.x + v1.y * v1.y)
+        let mag2 = sqrt(v2.x * v2.x + v2.y * v2.y)
+
+        guard mag1 > 0 && mag2 > 0 else { return 0 }
+
+        let cosAngle = dot / (mag1 * mag2)
+        let angle = acos(max(-1, min(1, cosAngle))) // Clamp to [-1, 1]
+        return angle * 180.0 / .pi
+    }
+
+    /// Calculate distance between two points
+    private func distance(_ p1: CGPoint, _ p2: CGPoint) -> Double {
+        let dx = p2.x - p1.x
+        let dy = p2.y - p1.y
+        return sqrt(dx * dx + dy * dy)
+    }
+
+    // MARK: - Public Getters (return cached values)
+
+    func getWristXPositions() -> [(time: Double, value: Double)] {
+        return cachedWristX
+    }
+
+    func getWristYPositions() -> [(time: Double, value: Double)] {
+        return cachedWristY
+    }
+
+    func getWristVelocities() -> [(time: Double, value: Double)] {
+        return cachedWristVelocity
+    }
+
+    func getWristAccelerations() -> [(time: Double, value: Double)] {
+        return cachedWristAcceleration
+    }
+
+    func getElbowAngles() -> [(time: Double, value: Double)] {
+        return cachedElbowAngle
+    }
+
+    func getShoulderToWristDistances() -> [(time: Double, value: Double)] {
+        return cachedShoulderWristDistance
+    }
+
+    // MARK: - Private Computation Methods (called once)
+
+    /// Extract wrist X positions over time
+    private func computeWristXPositions() -> [(time: Double, value: Double)] {
+        return poseData.compactMap { frame -> (time: Double, value: Double)? in
+            guard let pose = frame.detectedPoses.first,
+                  let wrist = pose.joints[.rightWrist] else { return nil }
+            return (time: frame.timestamp, value: Double(wrist.position.x))
+        }
+    }
+
+    /// Extract wrist Y positions over time
+    private func computeWristYPositions() -> [(time: Double, value: Double)] {
+        return poseData.compactMap { frame -> (time: Double, value: Double)? in
+            guard let pose = frame.detectedPoses.first,
+                  let wrist = pose.joints[.rightWrist] else { return nil }
+            return (time: frame.timestamp, value: Double(wrist.position.y))
+        }
+    }
+
+    /// Calculate wrist velocity magnitude over time
+    private func computeWristVelocities() -> [(time: Double, value: Double)] {
+        let xPositions = computeWristXPositions()
+        let yPositions = computeWristYPositions()
+        guard xPositions.count >= 2, yPositions.count >= 2 else { return [] }
+
+        var velocities: [(time: Double, value: Double)] = []
+
+        for i in 1..<min(xPositions.count, yPositions.count) {
+            let dt = xPositions[i].time - xPositions[i-1].time
+            guard dt > 0 else { continue }
+
+            let dx = xPositions[i].value - xPositions[i-1].value
+            let dy = yPositions[i].value - yPositions[i-1].value
+
+            let vx = dx / dt
+            let vy = dy / dt
+            let magnitude = sqrt(vx * vx + vy * vy)
+
+            velocities.append((time: xPositions[i].time, value: magnitude))
+        }
+
+        return velocities
+    }
+
+    /// Calculate wrist acceleration magnitude over time
+    private func computeWristAccelerations() -> [(time: Double, value: Double)] {
+        let velocities = computeWristVelocities()
+        guard velocities.count >= 2 else { return [] }
+
+        var accelerations: [(time: Double, value: Double)] = []
+
+        for i in 1..<velocities.count {
+            let dt = velocities[i].time - velocities[i-1].time
+            guard dt > 0 else { continue }
+
+            let dv = velocities[i].value - velocities[i-1].value
+            let acceleration = abs(dv / dt)
+
+            accelerations.append((time: velocities[i].time, value: acceleration))
+        }
+
+        return accelerations
+    }
+
+    /// Calculate elbow angle over time
+    private func computeElbowAngles() -> [(time: Double, value: Double)] {
+        return poseData.compactMap { frame -> (time: Double, value: Double)? in
+            guard let pose = frame.detectedPoses.first,
+                  let shoulder = pose.joints[.rightShoulder],
+                  let elbow = pose.joints[.rightElbow],
+                  let wrist = pose.joints[.rightWrist] else { return nil }
+
+            let angle = calculateAngle(shoulder.position, elbow.position, wrist.position)
+            // Normalize to 0-1 (assuming angle range 0-180 degrees)
+            return (time: frame.timestamp, value: angle / 180.0)
+        }
+    }
+
+    /// Calculate shoulder-to-wrist distance over time
+    private func computeShoulderToWristDistances() -> [(time: Double, value: Double)] {
+        return poseData.compactMap { frame -> (time: Double, value: Double)? in
+            guard let pose = frame.detectedPoses.first,
+                  let shoulder = pose.joints[.rightShoulder],
+                  let wrist = pose.joints[.rightWrist] else { return nil }
+
+            let dist = distance(shoulder.position, wrist.position)
+            return (time: frame.timestamp, value: dist)
+        }
     }
 }

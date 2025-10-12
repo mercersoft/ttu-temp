@@ -24,6 +24,7 @@ struct ContentView: View {
 
                 // Bottom 40% - Analysis Chart
                 AnalysisChartView(
+                    viewModel: viewModel,
                     currentTime: viewModel.currentTime,
                     duration: viewModel.duration
                 )

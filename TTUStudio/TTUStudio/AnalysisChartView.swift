@@ -8,6 +8,7 @@
 import SwiftUI
 
 struct AnalysisChartView: View {
+    var viewModel: VideoPlayerViewModel
     var currentTime: Double
     var duration: Double
 
@@ -29,8 +30,14 @@ struct AnalysisChartView: View {
                     // Axes
                     axes(in: geometry.size)
 
+                    // Feature plots
+                    featurePlots(in: geometry.size)
+
                     // Axis labels
                     axisLabels(in: geometry.size)
+
+                    // Legend
+                    legend(in: geometry.size)
 
                     // Synchronized vertical line
                     if duration > 0 {
@@ -130,6 +137,107 @@ struct AnalysisChartView: View {
         }
     }
 
+    // MARK: - Feature Plots
+    private func featurePlots(in size: CGSize) -> some View {
+        let chartWidth = size.width - 2 * padding
+        let chartHeight = size.height - padding - topPadding
+
+        return ZStack {
+            // Plot wrist X (blue)
+            plotFeature(viewModel.getWristXPositions(), color: .blue, in: size)
+
+            // Plot wrist Y (green)
+            plotFeature(viewModel.getWristYPositions(), color: .green, in: size)
+
+            // Plot wrist velocity (red) - need to normalize
+            plotFeature(normalizeFeature(viewModel.getWristVelocities()), color: .red, in: size)
+
+            // Plot wrist acceleration (orange) - need to normalize
+            plotFeature(normalizeFeature(viewModel.getWristAccelerations()), color: .orange, in: size)
+
+            // Plot elbow angle (purple) - already normalized 0-1
+            plotFeature(viewModel.getElbowAngles(), color: .purple, in: size)
+
+            // Plot shoulder-to-wrist distance (cyan) - need to normalize
+            plotFeature(normalizeFeature(viewModel.getShoulderToWristDistances()), color: .cyan, in: size)
+        }
+    }
+
+    /// Normalize feature values to 0-1 range
+    private func normalizeFeature(_ data: [(time: Double, value: Double)]) -> [(time: Double, value: Double)] {
+        guard !data.isEmpty else { return [] }
+
+        let values = data.map { $0.value }
+        guard let minVal = values.min(), let maxVal = values.max() else { return data }
+
+        // Avoid division by zero
+        let range = maxVal - minVal
+        guard range > 0 else {
+            return data.map { (time: $0.time, value: 0.5) }
+        }
+
+        return data.map { (time: $0.time, value: ($0.value - minVal) / range) }
+    }
+
+    /// Plot a single feature as a line
+    private func plotFeature(_ data: [(time: Double, value: Double)], color: Color, in size: CGSize) -> some View {
+        let chartWidth = size.width - 2 * padding
+        let chartHeight = size.height - padding - topPadding
+
+        guard !data.isEmpty, duration > 0 else {
+            return AnyView(EmptyView())
+        }
+
+        let path = Path { path in
+            for (index, point) in data.enumerated() {
+                let x = padding + chartWidth * CGFloat(point.time / duration)
+                let y = topPadding + chartHeight * (1 - CGFloat(point.value))
+
+                if index == 0 {
+                    path.move(to: CGPoint(x: x, y: y))
+                } else {
+                    path.addLine(to: CGPoint(x: x, y: y))
+                }
+            }
+        }
+
+        return AnyView(path.stroke(color, lineWidth: 1.5))
+    }
+
+    // MARK: - Legend
+    private func legend(in size: CGSize) -> some View {
+        let chartWidth = size.width - 2 * padding
+        let legendItems: [(String, Color)] = [
+            ("Wrist X", .blue),
+            ("Wrist Y", .green),
+            ("Velocity", .red),
+            ("Acceleration", .orange),
+            ("Elbow Angle", .purple),
+            ("Reach", .cyan)
+        ]
+
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(legendItems.enumerated()), id: \.offset) { index, item in
+                HStack(spacing: 4) {
+                    Rectangle()
+                        .fill(item.1)
+                        .frame(width: 20, height: 2)
+                    Text(item.0)
+                        .font(.system(size: 9))
+                        .foregroundColor(.primary)
+                }
+            }
+        }
+        .padding(8)
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.9))
+        .cornerRadius(4)
+        .overlay(
+            RoundedRectangle(cornerRadius: 4)
+                .stroke(Color.gray.opacity(0.3), lineWidth: 1)
+        )
+        .position(x: padding + chartWidth - 50, y: topPadding + 60)
+    }
+
     // MARK: - Vertical Indicator
     private func verticalIndicator(in size: CGSize) -> some View {
         let chartWidth = size.width - 2 * padding
@@ -146,6 +254,6 @@ struct AnalysisChartView: View {
 }
 
 #Preview {
-    AnalysisChartView(currentTime: 2.5, duration: 10.0)
+    AnalysisChartView(viewModel: VideoPlayerViewModel(), currentTime: 2.5, duration: 10.0)
         .frame(height: 300)
 }
