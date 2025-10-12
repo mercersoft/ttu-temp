@@ -19,7 +19,7 @@ class VideoPlayerViewModel {
     var playbackRate: Float = 1.0
 
     // Pose detection
-    var poseData: [Int: PoseData] = [:]
+    var poseData: [PoseData] = []
     var isProcessingPoses: Bool = false
     var processingProgress: Double = 0.0
     var processingStatus: String = ""
@@ -107,9 +107,10 @@ class VideoPlayerViewModel {
     /// Get the pose data for the current frame
     func getCurrentPose() -> PoseData? {
         let frameNumber = Int(currentTime * frameRate)
-        // Find nearest processed frame (every 2nd frame)
-        let nearestFrame = (frameNumber / 2) * 2
-        return poseData[nearestFrame]
+        // Array index = frameNumber / 2 (since we process every 2nd frame)
+        let index = frameNumber / 2
+        guard index < poseData.count else { return nil }
+        return poseData[index]
     }
 
     func togglePlayPause() {

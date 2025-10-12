@@ -17,9 +17,9 @@ actor PoseDetectionService {
         from asset: AVAsset,
         frameInterval: Int = 2,
         progressHandler: @escaping @Sendable (Double, String) -> Void
-    ) async throws -> [Int: PoseData] {
+    ) async throws -> [PoseData] {
 
-        var posesByFrame: [Int: PoseData] = [:]
+        var posesByFrame: [PoseData] = []
 
         // Get video track
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
@@ -56,11 +56,11 @@ actor PoseDetectionService {
                     let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
 
                     if let poses = detectPoses(in: sampleBuffer) {
-                        posesByFrame[frameNumber] = PoseData(
+                        posesByFrame.append(PoseData(
                             frameNumber: frameNumber,
                             timestamp: timestamp,
                             detectedPoses: poses
-                        )
+                        ))
                     }
 
                     processedCount += 1
