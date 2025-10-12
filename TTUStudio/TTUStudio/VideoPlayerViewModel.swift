@@ -24,6 +24,7 @@ class VideoPlayerViewModel {
     var processingProgress: Double = 0.0
     var processingStatus: String = ""
     var showSkeleton: Bool = true
+    var videoTransform: CGAffineTransform = .identity
 
     private var timeObserver: Any?
     private var cancellables = Set<AnyCancellable>()
@@ -42,11 +43,17 @@ class VideoPlayerViewModel {
         // Clear previous pose data
         poseData.removeAll()
 
-        // Observe duration
+        // Observe duration and get transform
         Task {
             do {
                 let duration = try await asset.load(.duration)
                 self.duration = duration.seconds
+
+                // Get video transform
+                if let track = try? await asset.loadTracks(withMediaType: .video).first,
+                   let transform = try? await track.load(.preferredTransform) {
+                    self.videoTransform = transform
+                }
 
                 // Start pose detection automatically
                 await startPoseDetection()
