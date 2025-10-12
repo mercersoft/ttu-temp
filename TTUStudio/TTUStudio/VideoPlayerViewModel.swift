@@ -18,8 +18,18 @@ class VideoPlayerViewModel {
     var isPlaying: Bool = false
     var playbackRate: Float = 1.0
 
+    // Pose detection
+    var poseData: [Int: PoseData] = [:]
+    var isProcessingPoses: Bool = false
+    var processingProgress: Double = 0.0
+    var processingStatus: String = ""
+    var showSkeleton: Bool = true
+
     private var timeObserver: Any?
     private var cancellables = Set<AnyCancellable>()
+    private var currentAsset: AVAsset?
+    private let poseService = PoseDetectionService()
+    private let frameRate: Double = 30.0  // Assume 30fps, can be updated when loading video
 
     init() {}
 
@@ -27,12 +37,19 @@ class VideoPlayerViewModel {
         let asset = AVURLAsset(url: url)
         let playerItem = AVPlayerItem(asset: asset)
         player = AVPlayer(playerItem: playerItem)
+        currentAsset = asset
+
+        // Clear previous pose data
+        poseData.removeAll()
 
         // Observe duration
         Task {
             do {
                 let duration = try await asset.load(.duration)
                 self.duration = duration.seconds
+
+                // Start pose detection automatically
+                await startPoseDetection()
             } catch {
                 print("Error loading duration: \(error)")
             }
@@ -50,6 +67,42 @@ class VideoPlayerViewModel {
                 self?.isPlaying = false
             }
             .store(in: &cancellables)
+    }
+
+    func startPoseDetection() async {
+        guard let asset = currentAsset else { return }
+
+        isProcessingPoses = true
+        processingProgress = 0.0
+        processingStatus = "Starting pose detection..."
+
+        do {
+            let poses = try await poseService.processPoses(
+                from: asset,
+                frameInterval: 2
+            ) { [weak self] progress, status in
+                Task { @MainActor in
+                    self?.processingProgress = progress
+                    self?.processingStatus = status
+                }
+            }
+
+            self.poseData = poses
+            self.isProcessingPoses = false
+            self.processingStatus = "Pose detection complete: \(poses.count) frames processed"
+        } catch {
+            self.isProcessingPoses = false
+            self.processingStatus = "Error: \(error.localizedDescription)"
+            print("Pose detection error: \(error)")
+        }
+    }
+
+    /// Get the pose data for the current frame
+    func getCurrentPose() -> PoseData? {
+        let frameNumber = Int(currentTime * frameRate)
+        // Find nearest processed frame (every 2nd frame)
+        let nearestFrame = (frameNumber / 2) * 2
+        return poseData[nearestFrame]
     }
 
     func togglePlayPause() {

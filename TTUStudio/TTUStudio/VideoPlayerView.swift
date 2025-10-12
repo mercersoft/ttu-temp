@@ -10,20 +10,88 @@ import AVKit
 
 struct VideoPlayerView: View {
     @Bindable var viewModel: VideoPlayerViewModel
+    @State private var videoSize: CGSize = CGSize(width: 1920, height: 1080)
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Video display area
-            if let player = viewModel.player {
-                VideoPlayer(player: player)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ZStack {
+        GeometryReader { geometry in
+            ZStack {
+                if let player = viewModel.player {
+                    // Custom video player layer
+                    AVPlayerLayerView(player: player, videoSize: $videoSize)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    // Skeleton overlay
+                    if viewModel.showSkeleton {
+                        SkeletonOverlayView(
+                            poseData: viewModel.getCurrentPose(),
+                            videoSize: videoSize
+                        )
+                        .allowsHitTesting(false)
+                    }
+                } else {
                     Color.black
                     Text("Load a video to begin")
                         .foregroundColor(.white)
                 }
             }
+        }
+    }
+}
+
+/// Custom NSView wrapper for AVPlayerLayer
+struct AVPlayerLayerView: NSViewRepresentable {
+    let player: AVPlayer
+    @Binding var videoSize: CGSize
+
+    func makeNSView(context: Context) -> NSView {
+        let view = PlayerView()
+        view.player = player
+        view.playerLayer.videoGravity = .resizeAspect
+
+        // Get video size
+        if let currentItem = player.currentItem {
+            Task {
+                if let track = try? await currentItem.asset.loadTracks(withMediaType: .video).first {
+                    let size = try? await track.load(.naturalSize)
+                    await MainActor.run {
+                        if let size = size {
+                            videoSize = size
+                        }
+                    }
+                }
+            }
+        }
+
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if let playerView = nsView as? PlayerView {
+            playerView.player = player
+        }
+    }
+
+    class PlayerView: NSView {
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            wantsLayer = true
+            layer?.addSublayer(playerLayer)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        var player: AVPlayer? {
+            get { playerLayer.player }
+            set { playerLayer.player = newValue }
+        }
+
+        let playerLayer = AVPlayerLayer()
+
+        override func layout() {
+            super.layout()
+            playerLayer.frame = bounds
         }
     }
 }

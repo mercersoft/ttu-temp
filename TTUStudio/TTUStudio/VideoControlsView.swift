@@ -14,6 +14,33 @@ struct VideoControlsView: View {
 
     var body: some View {
         VStack(spacing: 12) {
+            // Pose detection status
+            if viewModel.isProcessingPoses {
+                VStack(spacing: 8) {
+                    HStack {
+                        ProgressView(value: viewModel.processingProgress)
+                            .progressViewStyle(.linear)
+                        Text("\(Int(viewModel.processingProgress * 100))%")
+                            .font(.caption)
+                            .frame(width: 40)
+                    }
+                    Text(viewModel.processingStatus)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 4)
+            } else if !viewModel.poseData.isEmpty {
+                HStack {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text(viewModel.processingStatus)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                }
+                .padding(.vertical, 4)
+            }
+
             // Timeline slider
             HStack {
                 Text(formatTime(viewModel.currentTime))
@@ -89,6 +116,18 @@ struct VideoControlsView: View {
                 .disabled(viewModel.player == nil)
 
                 Spacer()
+
+                // Toggle skeleton overlay
+                Toggle(isOn: $viewModel.showSkeleton) {
+                    HStack(spacing: 4) {
+                        Image(systemName: viewModel.showSkeleton ? "figure.walk" : "figure.walk")
+                            .foregroundColor(viewModel.showSkeleton ? .green : .secondary)
+                        Text("Skeleton")
+                            .font(.callout)
+                    }
+                }
+                .toggleStyle(.checkbox)
+                .disabled(viewModel.poseData.isEmpty)
 
                 // Load video button
                 Button(action: { loadVideoFile() }) {
