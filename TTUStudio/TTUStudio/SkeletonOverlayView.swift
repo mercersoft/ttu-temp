@@ -14,10 +14,12 @@ struct SkeletonOverlayView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let videoRect = calculateVideoDisplayRect(videoSize: videoSize, in: geometry.size)
+
             ZStack {
                 ForEach(Array((poseData?.detectedPoses ?? []).enumerated()), id: \.offset) { index, pose in
                     // Draw skeleton for each detected person
-                    SkeletonShape(pose: pose, videoSize: videoSize, viewSize: geometry.size)
+                    SkeletonShape(pose: pose, videoRect: videoRect)
                         .stroke(Color.green, lineWidth: 3)
 
                     // Draw joints
@@ -26,7 +28,7 @@ struct SkeletonOverlayView: View {
                             Circle()
                                 .fill(jointColor(for: joint.confidence))
                                 .frame(width: 8, height: 8)
-                                .position(convertPoint(joint.position, from: videoSize, to: geometry.size))
+                                .position(convertPoint(joint.position, in: videoRect))
                         }
                     }
                 }
@@ -34,12 +36,33 @@ struct SkeletonOverlayView: View {
         }
     }
 
-    /// Convert normalized coordinates to view coordinates
-    private func convertPoint(_ point: CGPoint, from videoSize: CGSize, to viewSize: CGSize) -> CGPoint {
+    /// Calculate the actual display rect of the video within the view (aspect fit)
+    private func calculateVideoDisplayRect(videoSize: CGSize, in viewSize: CGSize) -> CGRect {
+        let videoAspect = videoSize.width / videoSize.height
+        let viewAspect = viewSize.width / viewSize.height
+
+        var displaySize: CGSize
+        var displayOrigin: CGPoint
+
+        if videoAspect > viewAspect {
+            // Video is wider - fit to width, letterbox top/bottom
+            displaySize = CGSize(width: viewSize.width, height: viewSize.width / videoAspect)
+            displayOrigin = CGPoint(x: 0, y: (viewSize.height - displaySize.height) / 2)
+        } else {
+            // Video is taller - fit to height, pillarbox left/right
+            displaySize = CGSize(width: viewSize.height * videoAspect, height: viewSize.height)
+            displayOrigin = CGPoint(x: (viewSize.width - displaySize.width) / 2, y: 0)
+        }
+
+        return CGRect(origin: displayOrigin, size: displaySize)
+    }
+
+    /// Convert normalized Vision coordinates to view coordinates within the video rect
+    private func convertPoint(_ point: CGPoint, in videoRect: CGRect) -> CGPoint {
         // Vision coordinates are normalized (0-1) with origin at bottom-left
         // SwiftUI coordinates have origin at top-left
-        let x = point.x * viewSize.width
-        let y = (1 - point.y) * viewSize.height  // Flip Y coordinate
+        let x = videoRect.origin.x + (point.x * videoRect.width)
+        let y = videoRect.origin.y + ((1 - point.y) * videoRect.height)  // Flip Y coordinate
         return CGPoint(x: x, y: y)
     }
 
@@ -58,8 +81,7 @@ struct SkeletonOverlayView: View {
 /// Shape for drawing skeleton connections
 struct SkeletonShape: Shape {
     let pose: DetectedPose
-    let videoSize: CGSize
-    let viewSize: CGSize
+    let videoRect: CGRect
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
@@ -75,8 +97,8 @@ struct SkeletonShape: Shape {
                 continue
             }
 
-            let startPoint = convertPoint(startJoint.position, from: videoSize, to: viewSize)
-            let endPoint = convertPoint(endJoint.position, from: videoSize, to: viewSize)
+            let startPoint = convertPoint(startJoint.position, in: videoRect)
+            let endPoint = convertPoint(endJoint.position, in: videoRect)
 
             path.move(to: startPoint)
             path.addLine(to: endPoint)
@@ -85,9 +107,9 @@ struct SkeletonShape: Shape {
         return path
     }
 
-    private func convertPoint(_ point: CGPoint, from videoSize: CGSize, to viewSize: CGSize) -> CGPoint {
-        let x = point.x * viewSize.width
-        let y = (1 - point.y) * viewSize.height
+    private func convertPoint(_ point: CGPoint, in videoRect: CGRect) -> CGPoint {
+        let x = videoRect.origin.x + (point.x * videoRect.width)
+        let y = videoRect.origin.y + ((1 - point.y) * videoRect.height)
         return CGPoint(x: x, y: y)
     }
 }
