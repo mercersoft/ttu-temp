@@ -48,14 +48,16 @@ struct AVPlayerLayerView: NSViewRepresentable {
         view.player = player
         view.playerLayer.videoGravity = .resizeAspect
 
-        // Get video size
+        // Get video size accounting for transform
         if let currentItem = player.currentItem {
             Task {
                 if let track = try? await currentItem.asset.loadTracks(withMediaType: .video).first {
-                    let size = try? await track.load(.naturalSize)
-                    await MainActor.run {
-                        if let size = size {
-                            videoSize = size
+                    if let naturalSize = try? await track.load(.naturalSize),
+                       let transform = try? await track.load(.preferredTransform) {
+                        // Apply transform to get actual display size
+                        let displaySize = naturalSize.applying(transform)
+                        await MainActor.run {
+                            videoSize = CGSize(width: abs(displaySize.width), height: abs(displaySize.height))
                         }
                     }
                 }

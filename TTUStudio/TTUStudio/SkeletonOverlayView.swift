@@ -61,8 +61,10 @@ struct SkeletonOverlayView: View {
     private func convertPoint(_ point: CGPoint, in videoRect: CGRect) -> CGPoint {
         // Vision coordinates are normalized (0-1) with origin at bottom-left
         // SwiftUI coordinates have origin at top-left
+        // Flip Y: Vision Y=0 (bottom) -> SwiftUI Y=height (bottom)
+        //         Vision Y=1 (top)    -> SwiftUI Y=0 (top)
         let x = videoRect.origin.x + (point.x * videoRect.width)
-        let y = videoRect.origin.y + ((1 - point.y) * videoRect.height)  // Flip Y coordinate
+        let y = videoRect.origin.y + ((1.0 - point.y) * videoRect.height)
         return CGPoint(x: x, y: y)
     }
 
@@ -109,7 +111,7 @@ struct SkeletonShape: Shape {
 
     private func convertPoint(_ point: CGPoint, in videoRect: CGRect) -> CGPoint {
         let x = videoRect.origin.x + (point.x * videoRect.width)
-        let y = videoRect.origin.y + ((1 - point.y) * videoRect.height)
+        let y = videoRect.origin.y + ((1.0 - point.y) * videoRect.height)
         return CGPoint(x: x, y: y)
     }
 }
