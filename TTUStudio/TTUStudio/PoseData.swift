@@ -33,9 +33,17 @@ extension DetectedPose {
             return nil
         }
 
+        // Exclude head/face joints - only keep body joints for tennis analysis
+        let excludedJoints: Set<VNHumanBodyPoseObservation.JointName> = [
+            .nose, .leftEye, .rightEye, .leftEar, .rightEar, .neck
+        ]
+
         var joints: [VNHumanBodyPoseObservation.JointName: Joint] = [:]
 
         for (jointName, point) in recognizedPoints {
+            // Skip excluded joints
+            guard !excludedJoints.contains(jointName) else { continue }
+
             // Only include points with reasonable confidence
             guard point.confidence > 0.1 else { continue }
 
@@ -49,25 +57,21 @@ extension DetectedPose {
         self.confidence = observation.confidence
     }
 
-    /// Get all COCO skeleton connections for drawing
+    /// Get body skeleton connections for drawing (excluding head/face)
     static let skeletonConnections: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName)] = [
-        // Head
-        (.nose, .leftEye),
-        (.nose, .rightEye),
-        (.leftEye, .leftEar),
-        (.rightEye, .rightEar),
-
-        // Torso
-        (.nose, .neck),
-        (.neck, .leftShoulder),
-        (.neck, .rightShoulder),
+        // Arms
         (.leftShoulder, .leftElbow),
         (.rightShoulder, .rightElbow),
         (.leftElbow, .leftWrist),
         (.rightElbow, .rightWrist),
-        (.neck, .root),
+
+        // Torso
+        (.leftShoulder, .rightShoulder),
+        (.leftShoulder, .root),
+        (.rightShoulder, .root),
         (.root, .leftHip),
         (.root, .rightHip),
+        (.leftHip, .rightHip),
 
         // Legs
         (.leftHip, .leftKnee),

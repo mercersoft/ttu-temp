@@ -12,11 +12,16 @@ import CoreImage
 
 actor PoseDetectionService {
 
+    // Cache the video orientation for this processing session
+    private var videoOrientation: CGImagePropertyOrientation = .up
+
     /// Process video and extract poses from every Nth frame
+    /// progressHandler receives: (progress, status, poseData?)
+    /// poseData is provided for each detected frame for incremental processing
     func processPoses(
         from asset: AVAsset,
         frameInterval: Int = 2,
-        progressHandler: @escaping @Sendable (Double, String) -> Void
+        progressHandler: @escaping @Sendable (Double, String, PoseData?) -> Void
     ) async throws -> [PoseData] {
 
         var posesByFrame: [PoseData] = []
@@ -30,10 +35,16 @@ actor PoseDetectionService {
         let frameRate = try await videoTrack.load(.nominalFrameRate)
         let totalFrames = Int(duration.seconds * Double(frameRate))
 
+        // Extract video orientation from transform
+        if let transform = try? await videoTrack.load(.preferredTransform) {
+            videoOrientation = cgImageOrientationFromTransform(transform)
+            print("Video orientation detected: \(videoOrientation)")
+        }
+
         // Setup asset reader
         let reader = try AVAssetReader(asset: asset)
         let outputSettings: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         ]
 
         let output = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: outputSettings)
@@ -43,7 +54,7 @@ actor PoseDetectionService {
         var frameNumber = 0
         var processedCount = 0
 
-        progressHandler(0.0, "Starting pose detection...")
+        progressHandler(0.0, "Starting pose detection...", nil)
 
         while reader.status == .reading {
             autoreleasepool {
@@ -56,26 +67,34 @@ actor PoseDetectionService {
                     let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
 
                     if let poses = detectPoses(in: sampleBuffer) {
-                        posesByFrame.append(PoseData(
+                        let poseData = PoseData(
                             frameNumber: frameNumber,
                             timestamp: timestamp,
                             detectedPoses: poses
-                        ))
+                        )
+                        posesByFrame.append(poseData)
+
+                        // Stream this frame to caller for incremental processing
+                        Task {
+                            let progress = Double(frameNumber) / Double(totalFrames)
+                            progressHandler(progress, "Processing frame \(processedCount + 1) of \(totalFrames / frameInterval)...", poseData)
+                        }
+                    } else {
+                        // No pose detected in this frame
+                        Task {
+                            let progress = Double(frameNumber) / Double(totalFrames)
+                            progressHandler(progress, "Processing frame \(processedCount + 1) of \(totalFrames / frameInterval)...", nil)
+                        }
                     }
 
                     processedCount += 1
-                    let progress = Double(frameNumber) / Double(totalFrames)
-
-                    Task {
-                        progressHandler(progress, "Processing frame \(processedCount) of \(totalFrames / frameInterval)...")
-                    }
                 }
 
                 frameNumber += 1
             }
         }
 
-        progressHandler(1.0, "Pose detection complete!")
+        progressHandler(1.0, "Pose detection complete!", nil)
 
         if reader.status == .failed {
             throw PoseDetectionError.readerFailed(reader.error)
@@ -93,7 +112,12 @@ actor PoseDetectionService {
         let request = VNDetectHumanBodyPoseRequest()
         request.revision = VNDetectHumanBodyPoseRequestRevision1
 
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, options: [:])
+        // Pass orientation to Vision for correct pose detection
+        let handler = VNImageRequestHandler(
+            cvPixelBuffer: pixelBuffer,
+            orientation: videoOrientation,
+            options: [:]
+        )
 
         do {
             try handler.perform([request])
@@ -108,6 +132,31 @@ actor PoseDetectionService {
         } catch {
             print("Pose detection error: \(error)")
             return nil
+        }
+    }
+
+    /// Convert CGAffineTransform to CGImagePropertyOrientation
+    private func cgImageOrientationFromTransform(_ transform: CGAffineTransform) -> CGImagePropertyOrientation {
+        // Calculate the rotation angle from the transform matrix
+        let angle = atan2(transform.b, transform.a)
+
+        // Map angle to CGImagePropertyOrientation
+        // Standard landscape video has identity transform (angle ≈ 0) and should be .up
+        if abs(angle) < 0.01 {
+            // 0 degrees - standard landscape orientation
+            return .up
+        } else if abs(angle - .pi / 2) < 0.01 {
+            // 90 degrees clockwise - portrait with home button on right
+            return .right
+        } else if abs(angle - .pi) < 0.01 || abs(angle + .pi) < 0.01 {
+            // 180 degrees - upside down
+            return .down
+        } else if abs(angle + .pi / 2) < 0.01 {
+            // 90 degrees counter-clockwise - portrait with home button on left
+            return .left
+        } else {
+            // Default orientation for standard video
+            return .up
         }
     }
 }

@@ -25,7 +25,8 @@ struct VideoPlayerView: View {
                         SkeletonOverlayView(
                             poseData: viewModel.getCurrentPose(),
                             videoSize: videoSize,
-                            videoTransform: viewModel.videoTransform
+                            videoTransform: viewModel.videoTransform,
+                            visibleJoints: viewModel.visibleJoints
                         )
                         .allowsHitTesting(false)
                     }

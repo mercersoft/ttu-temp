@@ -8,6 +8,7 @@
 import SwiftUI
 import AVFoundation
 import Combine
+import Vision
 
 @MainActor
 @Observable
@@ -19,18 +20,52 @@ class VideoPlayerViewModel {
     var playbackRate: Float = 1.0
 
     // Pose detection
-    var poseData: [PoseData] = []
+    var rawPoseData: [PoseData] = []      // Unfiltered poses from Vision
+    var filteredPoseData: [PoseData] = [] // Kalman filtered poses
+    var showFilteredPoses: Bool = true    // Toggle between raw and filtered
     var isProcessingPoses: Bool = false
     var processingProgress: Double = 0.0
     var processingStatus: String = ""
     var showSkeleton: Bool = true
     var videoTransform: CGAffineTransform = .identity
 
+    // Convenience property for accessing the active pose data
+    var poseData: [PoseData] {
+        return showFilteredPoses ? filteredPoseData : rawPoseData
+    }
+
+    // Kalman filtering
+    var filterSettings = FilterSettings()
+    private var jointFilters: [VNHumanBodyPoseObservation.JointName: KalmanFilter] = [:]
+    private var rawFrameToIndex: [Int: Int] = [:]
+    private var filteredFrameToIndex: [Int: Int] = [:]
+    private var lastCentroid: CGPoint?
+
+    // Joint visibility controls
+    var visibleJoints: Set<VNHumanBodyPoseObservation.JointName> = Set(allJointNames)
+
+    // Body joints for tennis analysis (excluding head/face)
+    static let allJointNames: [VNHumanBodyPoseObservation.JointName] = [
+        .leftShoulder,
+        .rightShoulder,
+        .leftElbow,
+        .rightElbow,
+        .leftWrist,
+        .rightWrist,
+        .root,
+        .leftHip,
+        .rightHip,
+        .leftKnee,
+        .rightKnee,
+        .leftAnkle,
+        .rightAnkle
+    ]
+
     private var timeObserver: Any?
     private var cancellables = Set<AnyCancellable>()
     private var currentAsset: AVAsset?
     private let poseService = PoseDetectionService()
-    private let frameRate: Double = 30.0  // Assume 30fps, can be updated when loading video
+    private var frameRate: Double = 30.0  // Will be extracted from video
 
     init() {}
 
@@ -41,7 +76,12 @@ class VideoPlayerViewModel {
         currentAsset = asset
 
         // Clear previous pose data
-        poseData.removeAll()
+        rawPoseData.removeAll()
+        filteredPoseData.removeAll()
+        rawFrameToIndex.removeAll()
+        filteredFrameToIndex.removeAll()
+        jointFilters.removeAll()
+        lastCentroid = nil
 
         // Observe duration and get transform
         Task {
@@ -49,10 +89,18 @@ class VideoPlayerViewModel {
                 let duration = try await asset.load(.duration)
                 self.duration = duration.seconds
 
-                // Get video transform
-                if let track = try? await asset.loadTracks(withMediaType: .video).first,
-                   let transform = try? await track.load(.preferredTransform) {
-                    self.videoTransform = transform
+                // Get video track for transform and frame rate
+                if let track = try? await asset.loadTracks(withMediaType: .video).first {
+                    // Get transform
+                    if let transform = try? await track.load(.preferredTransform) {
+                        self.videoTransform = transform
+                    }
+
+                    // Extract actual frame rate
+                    if let fps = try? await track.load(.nominalFrameRate) {
+                        self.frameRate = Double(fps)
+                        print("Video frame rate: \(self.frameRate) fps")
+                    }
                 }
 
                 // Start pose detection automatically
@@ -82,21 +130,43 @@ class VideoPlayerViewModel {
         isProcessingPoses = true
         processingProgress = 0.0
         processingStatus = "Starting pose detection..."
+        rawPoseData.removeAll()
+        filteredPoseData.removeAll()
+        rawFrameToIndex.removeAll()
+        filteredFrameToIndex.removeAll()
+        jointFilters.removeAll()
+        lastCentroid = nil
 
         do {
-            let poses = try await poseService.processPoses(
+            _ = try await poseService.processPoses(
                 from: asset,
                 frameInterval: 2
-            ) { [weak self] progress, status in
+            ) { [weak self] progress, status, rawPose in
                 Task { @MainActor in
-                    self?.processingProgress = progress
-                    self?.processingStatus = status
+                    guard let self = self else { return }
+
+                    self.processingProgress = progress
+                    self.processingStatus = status
+
+                    // Store both raw and filtered poses
+                    if let raw = rawPose {
+                        // Store raw pose
+                        let rawIndex = self.rawPoseData.count
+                        self.rawPoseData.append(raw)
+                        self.rawFrameToIndex[raw.frameNumber] = rawIndex
+
+                        // Filter and store filtered pose
+                        if let filtered = self.filterFrame(raw) {
+                            let filteredIndex = self.filteredPoseData.count
+                            self.filteredPoseData.append(filtered)
+                            self.filteredFrameToIndex[filtered.frameNumber] = filteredIndex
+                        }
+                    }
                 }
             }
 
-            self.poseData = poses
             self.isProcessingPoses = false
-            self.processingStatus = "Pose detection complete: \(poses.count) frames processed"
+            self.processingStatus = "Pose detection complete: \(rawPoseData.count) raw, \(filteredPoseData.count) filtered"
         } catch {
             self.isProcessingPoses = false
             self.processingStatus = "Error: \(error.localizedDescription)"
@@ -104,13 +174,105 @@ class VideoPlayerViewModel {
         }
     }
 
+    /// Filter a single frame using Kalman filters
+    private func filterFrame(_ raw: PoseData) -> PoseData? {
+        // Select primary pose (single person)
+        guard let primaryPose = selectPrimaryPose(from: raw) else {
+            return nil
+        }
+
+        var filteredJoints: [VNHumanBodyPoseObservation.JointName: DetectedPose.Joint] = [:]
+
+        // Filter each joint
+        for (jointName, joint) in primaryPose.joints {
+            // Get or create filter for this joint
+            if jointFilters[jointName] == nil {
+                let baseConfig = KalmanFilterConfig.forJoint(jointName)
+                let adjustedConfig = filterSettings.adjustedConfig(base: baseConfig)
+                jointFilters[jointName] = KalmanFilter(config: adjustedConfig)
+            }
+
+            guard let filter = jointFilters[jointName] else { continue }
+
+            // Process observation through filter
+            filter.process(observation: joint, timestamp: raw.timestamp)
+
+            // Only include if filter is valid
+            if filter.valid {
+                filteredJoints[jointName] = DetectedPose.Joint(
+                    position: filter.position,
+                    confidence: joint.confidence  // Keep original confidence
+                )
+            }
+        }
+
+        // Return filtered pose data
+        return PoseData(
+            frameNumber: raw.frameNumber,
+            timestamp: raw.timestamp,
+            detectedPoses: [DetectedPose(
+                joints: filteredJoints,
+                confidence: primaryPose.confidence
+            )]
+        )
+    }
+
+    /// Select primary pose for single-person tracking
+    private func selectPrimaryPose(from frame: PoseData) -> DetectedPose? {
+        guard !frame.detectedPoses.isEmpty else { return nil }
+
+        // Single person? Easy.
+        if frame.detectedPoses.count == 1 {
+            let pose = frame.detectedPoses[0]
+            lastCentroid = centroid(pose)
+            return pose
+        }
+
+        // Multiple people: find closest to previous centroid
+        guard let prev = lastCentroid else {
+            // First frame: pick highest confidence
+            let pose = frame.detectedPoses.max(by: { $0.confidence < $1.confidence })!
+            lastCentroid = centroid(pose)
+            return pose
+        }
+
+        let closest = frame.detectedPoses.min(by: { pose1, pose2 in
+            distance(centroid(pose1), prev) < distance(centroid(pose2), prev)
+        })!
+
+        // Sanity check: did we jump too far?
+        let jump = distance(centroid(closest), prev)
+        if jump > 0.3 {  // 30% of frame
+            print("Warning: Large pose jump at frame \(frame.frameNumber): \(jump)")
+        }
+
+        lastCentroid = centroid(closest)
+        return closest
+    }
+
+    /// Calculate centroid of a pose
+    private func centroid(_ pose: DetectedPose) -> CGPoint {
+        let positions = pose.joints.values.map { $0.position }
+        guard !positions.isEmpty else { return .zero }
+
+        let avgX = positions.map { $0.x }.reduce(0, +) / Double(positions.count)
+        let avgY = positions.map { $0.y }.reduce(0, +) / Double(positions.count)
+        return CGPoint(x: avgX, y: avgY)
+    }
+
     /// Get the pose data for the current frame
     func getCurrentPose() -> PoseData? {
         let frameNumber = Int(currentTime * frameRate)
-        // Array index = frameNumber / 2 (since we process every 2nd frame)
-        let index = frameNumber / 2
-        guard index < poseData.count else { return nil }
-        return poseData[index]
+        // Round to nearest processed frame (every 2nd frame)
+        let targetFrame = (frameNumber / 2) * 2
+
+        if showFilteredPoses {
+            guard let index = filteredFrameToIndex[targetFrame] else { return nil }
+            return filteredPoseData[index]
+        } else {
+            guard let index = rawFrameToIndex[targetFrame] else { return nil }
+            return rawPoseData[index]
+        }
     }
 
     func togglePlayPause() {
@@ -167,5 +329,27 @@ class VideoPlayerViewModel {
             timeObserver = nil
         }
         player = nil
+    }
+
+    // MARK: - Joint Visibility Controls
+
+    func toggleJointVisibility(_ joint: VNHumanBodyPoseObservation.JointName) {
+        if visibleJoints.contains(joint) {
+            visibleJoints.remove(joint)
+        } else {
+            visibleJoints.insert(joint)
+        }
+    }
+
+    func selectAllJoints() {
+        visibleJoints = Set(Self.allJointNames)
+    }
+
+    func deselectAllJoints() {
+        visibleJoints.removeAll()
+    }
+
+    func isJointVisible(_ joint: VNHumanBodyPoseObservation.JointName) -> Bool {
+        return visibleJoints.contains(joint)
     }
 }

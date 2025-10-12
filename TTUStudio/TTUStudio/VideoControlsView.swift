@@ -129,6 +129,18 @@ struct VideoControlsView: View {
                 .toggleStyle(.checkbox)
                 .disabled(viewModel.poseData.isEmpty)
 
+                // Toggle raw/filtered pose data
+                Toggle(isOn: $viewModel.showFilteredPoses) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "waveform.path")
+                            .foregroundColor(viewModel.showFilteredPoses ? .blue : .orange)
+                        Text(viewModel.showFilteredPoses ? "Filtered" : "Raw")
+                            .font(.callout)
+                    }
+                }
+                .toggleStyle(.checkbox)
+                .disabled(viewModel.rawPoseData.isEmpty)
+
                 // Load video button
                 Button(action: { loadVideoFile() }) {
                     HStack {
@@ -136,6 +148,15 @@ struct VideoControlsView: View {
                         Text("Load Video")
                     }
                 }
+            }
+
+            // Joint visibility controls (collapsible)
+            if !viewModel.poseData.isEmpty {
+                DisclosureGroup("Joint Visibility Controls") {
+                    JointVisibilityControls(viewModel: viewModel)
+                        .padding(.top, 8)
+                }
+                .padding(.top, 8)
             }
         }
         .padding()
