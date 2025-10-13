@@ -150,6 +150,89 @@ struct VideoControlsView: View {
                 }
             }
 
+            // Swing detection controls (collapsible)
+            if !viewModel.poseData.isEmpty {
+                DisclosureGroup("Swing Detection Settings") {
+                    VStack(spacing: 12) {
+                        // Velocity threshold
+                        HStack {
+                            Text("Velocity Threshold:")
+                                .font(.caption)
+                                .frame(width: 140, alignment: .leading)
+                            Slider(value: $viewModel.velocityThreshold, in: 0.0...2.0)
+                            Text(String(format: "%.2f", viewModel.velocityThreshold))
+                                .font(.caption)
+                                .frame(width: 40, alignment: .trailing)
+                        }
+
+                        // Acceleration threshold
+                        HStack {
+                            Text("Acceleration Threshold:")
+                                .font(.caption)
+                                .frame(width: 140, alignment: .leading)
+                            Slider(value: $viewModel.accelerationThreshold, in: 0.0...4.0)
+                            Text(String(format: "%.2f", viewModel.accelerationThreshold))
+                                .font(.caption)
+                                .frame(width: 40, alignment: .trailing)
+                        }
+
+                        // Min rest period
+                        HStack {
+                            Text("Min Rest Period (s):")
+                                .font(.caption)
+                                .frame(width: 140, alignment: .leading)
+                            Slider(value: $viewModel.minRestPeriod, in: 0.0...2.0)
+                            Text(String(format: "%.2f", viewModel.minRestPeriod))
+                                .font(.caption)
+                                .frame(width: 40, alignment: .trailing)
+                        }
+
+                        Divider()
+
+                        // Early detection toggle
+                        Toggle(isOn: $viewModel.useEarlyDetection) {
+                            Text("Enable Early Detection")
+                                .font(.caption)
+                        }
+                        .toggleStyle(.checkbox)
+
+                        // Early detection velocity (only shown if enabled)
+                        if viewModel.useEarlyDetection {
+                            HStack {
+                                Text("Early Detect Velocity:")
+                                    .font(.caption)
+                                    .frame(width: 140, alignment: .leading)
+                                Slider(value: $viewModel.earlyDetectionVelocity, in: 0.0...0.8)
+                                Text(String(format: "%.2f", viewModel.earlyDetectionVelocity))
+                                    .font(.caption)
+                                    .frame(width: 40, alignment: .trailing)
+                            }
+                            Text("Uses acceleration spike + low velocity for earlier detection")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+
+                        Divider()
+
+                        // Re-detect button
+                        HStack {
+                            Button("Re-detect Swings") {
+                                viewModel.redetectSwings()
+                            }
+                            .buttonStyle(.borderedProminent)
+
+                            Spacer()
+
+                            Text("\(viewModel.detectedSwingStarts.count) swing(s) detected")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+                .padding(.top, 8)
+            }
+
             // Joint visibility controls (collapsible)
             if !viewModel.poseData.isEmpty {
                 DisclosureGroup("Joint Visibility Controls") {

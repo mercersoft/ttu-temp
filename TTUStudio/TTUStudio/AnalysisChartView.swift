@@ -33,6 +33,9 @@ struct AnalysisChartView: View {
                     // Feature plots
                     featurePlots(in: geometry.size)
 
+                    // Detected swing start markers
+                    swingStartMarkers(in: geometry.size)
+
                     // Axis labels
                     axisLabels(in: geometry.size)
 
@@ -236,6 +239,33 @@ struct AnalysisChartView: View {
                 .stroke(Color.gray.opacity(0.3), lineWidth: 1)
         )
         .position(x: padding + chartWidth - 50, y: topPadding + 60)
+    }
+
+    // MARK: - Swing Start Markers
+    private func swingStartMarkers(in size: CGSize) -> some View {
+        let chartWidth = size.width - 2 * padding
+        let chartHeight = size.height - padding - topPadding
+
+        return ZStack {
+            ForEach(Array(viewModel.detectedSwingStarts.enumerated()), id: \.offset) { index, swingTime in
+                if duration > 0 {
+                    let xPosition = padding + chartWidth * CGFloat(swingTime / duration)
+
+                    // Vertical dashed line
+                    Path { path in
+                        path.move(to: CGPoint(x: xPosition, y: topPadding))
+                        path.addLine(to: CGPoint(x: xPosition, y: topPadding + chartHeight))
+                    }
+                    .stroke(Color.green, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
+
+                    // Label at top
+                    Text("Swing \(index + 1)")
+                        .font(.system(size: 8, weight: .medium))
+                        .foregroundColor(.green)
+                        .position(x: xPosition, y: topPadding - 5)
+                }
+            }
+        }
     }
 
     // MARK: - Vertical Indicator
