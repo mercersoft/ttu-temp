@@ -150,94 +150,63 @@ struct VideoControlsView: View {
                 }
             }
 
-            // Swing detection controls (collapsible)
+            // Joint visibility controls (collapsible)
             if !viewModel.poseData.isEmpty {
-                DisclosureGroup("Swing Detection Settings") {
+                DisclosureGroup("Joint Visibility Controls") {
+                    JointVisibilityControls(viewModel: viewModel)
+                        .padding(.top, 8)
+                }
+                .padding(.top, 8)
+            }
+
+            // Acceleration peak detection controls (collapsible)
+            if !viewModel.poseData.isEmpty {
+                DisclosureGroup("Acceleration Peak Detection") {
                     VStack(spacing: 12) {
-                        // Velocity threshold
+                        // Min Peak Height
                         HStack {
-                            Text("Velocity Threshold:")
+                            Text("Min Peak Height:")
                                 .font(.caption)
                                 .frame(width: 140, alignment: .leading)
-                            Slider(value: $viewModel.velocityThreshold, in: 0.0...2.0)
-                            Text(String(format: "%.2f", viewModel.velocityThreshold))
+                            Slider(value: $viewModel.minPeakHeight, in: 0.1...0.8)
+                            Text(String(format: "%.0f%%", viewModel.minPeakHeight * 100))
                                 .font(.caption)
                                 .frame(width: 40, alignment: .trailing)
                         }
 
-                        // Acceleration threshold
+                        // Peak Range (minimum distance between peaks)
                         HStack {
-                            Text("Acceleration Threshold:")
+                            Text("Peak Range:")
                                 .font(.caption)
                                 .frame(width: 140, alignment: .leading)
-                            Slider(value: $viewModel.accelerationThreshold, in: 0.0...4.0)
-                            Text(String(format: "%.2f", viewModel.accelerationThreshold))
+                            Slider(value: $viewModel.peakRange, in: 0.2...2.0)
+                            Text(String(format: "%.1fs", viewModel.peakRange))
                                 .font(.caption)
                                 .frame(width: 40, alignment: .trailing)
-                        }
-
-                        // Min rest period
-                        HStack {
-                            Text("Min Rest Period (s):")
-                                .font(.caption)
-                                .frame(width: 140, alignment: .leading)
-                            Slider(value: $viewModel.minRestPeriod, in: 0.0...2.0)
-                            Text(String(format: "%.2f", viewModel.minRestPeriod))
-                                .font(.caption)
-                                .frame(width: 40, alignment: .trailing)
-                        }
-
-                        Divider()
-
-                        // Early detection toggle
-                        Toggle(isOn: $viewModel.useEarlyDetection) {
-                            Text("Enable Early Detection")
-                                .font(.caption)
-                        }
-                        .toggleStyle(.checkbox)
-
-                        // Early detection velocity (only shown if enabled)
-                        if viewModel.useEarlyDetection {
-                            HStack {
-                                Text("Early Detect Velocity:")
-                                    .font(.caption)
-                                    .frame(width: 140, alignment: .leading)
-                                Slider(value: $viewModel.earlyDetectionVelocity, in: 0.0...0.8)
-                                Text(String(format: "%.2f", viewModel.earlyDetectionVelocity))
-                                    .font(.caption)
-                                    .frame(width: 40, alignment: .trailing)
-                            }
-                            Text("Uses acceleration spike + low velocity for earlier detection")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
                         }
 
                         Divider()
 
                         // Re-detect button
                         HStack {
-                            Button("Re-detect Swings") {
+                            Button("Re-detect Peaks") {
                                 viewModel.redetectSwings()
                             }
                             .buttonStyle(.borderedProminent)
 
                             Spacer()
 
-                            Text("\(viewModel.detectedSwingStarts.count) swing(s) detected")
+                            Text("\(viewModel.detectedSwingStarts.count) peak(s) detected")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
+
+                        // Info text
+                        Text("Finds highest acceleration peaks • Simple & direct")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
                     }
                     .padding(.top, 8)
-                }
-                .padding(.top, 8)
-            }
-
-            // Joint visibility controls (collapsible)
-            if !viewModel.poseData.isEmpty {
-                DisclosureGroup("Joint Visibility Controls") {
-                    JointVisibilityControls(viewModel: viewModel)
-                        .padding(.top, 8)
                 }
                 .padding(.top, 8)
             }

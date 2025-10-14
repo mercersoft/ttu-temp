@@ -48,19 +48,17 @@ class VideoPlayerViewModel {
     var cachedWristX: [(time: Double, value: Double)] = []
     var cachedWristY: [(time: Double, value: Double)] = []
     var cachedWristVelocity: [(time: Double, value: Double)] = []
+    var cachedWristVelocityX: [(time: Double, value: Double)] = []  // Horizontal velocity component
     var cachedWristAcceleration: [(time: Double, value: Double)] = []
-    var cachedElbowAngle: [(time: Double, value: Double)] = []
-    var cachedShoulderWristDistance: [(time: Double, value: Double)] = []
+    var cachedForearmAngularSpeed: [(time: Double, value: Double)] = []  // ω_f in deg/s
+    var cachedSwingEnergy: [(time: Double, value: Double)] = []  // S_t signal
 
     // Swing detection
     var detectedSwingStarts: [Double] = []  // Array of timestamps where swings start
 
-    // Swing detection thresholds (tunable)
-    var velocityThreshold: Double = 1.0       // Velocity must exceed this to trigger detection
-    var accelerationThreshold: Double = 2.0   // Acceleration spike threshold
-    var minRestPeriod: Double = 1.0           // Seconds of low velocity before new swing (prevents multiple triggers)
-    var earlyDetectionVelocity: Double = 0.4  // Lower velocity threshold for acceleration-first detection
-    var useEarlyDetection: Bool = true        // Enable acceleration-first detection for earlier triggering
+    // Simple acceleration peak detection parameters
+    var minPeakHeight: Double = 0.30        // Minimum peak height (30% of max acceleration)
+    var peakRange: Double = 0.5             // Minimum seconds between peaks (peak range)
 
     // Body joints for tennis analysis (excluding head/face)
     static let allJointNames: [VNHumanBodyPoseObservation.JointName] = [
@@ -105,9 +103,10 @@ class VideoPlayerViewModel {
         cachedWristX.removeAll()
         cachedWristY.removeAll()
         cachedWristVelocity.removeAll()
+        cachedWristVelocityX.removeAll()
         cachedWristAcceleration.removeAll()
-        cachedElbowAngle.removeAll()
-        cachedShoulderWristDistance.removeAll()
+        cachedForearmAngularSpeed.removeAll()
+        cachedSwingEnergy.removeAll()
         detectedSwingStarts.removeAll()
 
         // Observe duration and get transform
@@ -168,9 +167,10 @@ class VideoPlayerViewModel {
         cachedWristX.removeAll()
         cachedWristY.removeAll()
         cachedWristVelocity.removeAll()
+        cachedWristVelocityX.removeAll()
         cachedWristAcceleration.removeAll()
-        cachedElbowAngle.removeAll()
-        cachedShoulderWristDistance.removeAll()
+        cachedForearmAngularSpeed.removeAll()
+        cachedSwingEnergy.removeAll()
         detectedSwingStarts.removeAll()
 
         do {
@@ -400,9 +400,8 @@ class VideoPlayerViewModel {
         cachedWristX = computeWristXPositions()
         cachedWristY = computeWristYPositions()
         cachedWristVelocity = computeWristVelocities()
+        cachedWristVelocityX = computeWristVelocitiesX()  // Horizontal velocity
         cachedWristAcceleration = computeWristAccelerations()
-        cachedElbowAngle = computeElbowAngles()
-        cachedShoulderWristDistance = computeShoulderToWristDistances()
 
         // Verify frame interval is correct
         if cachedWristX.count >= 3 {
@@ -414,8 +413,8 @@ class VideoPlayerViewModel {
             print("Swing features computed: \(cachedWristX.count) data points")
         }
 
-        // Detect swing starts
-        detectForehandSwings()
+        // Detect swing starts and ends using simple peak-based approach
+        detectSwingsSimple()
     }
 
     /// Calculate angle between three points (in degrees)
@@ -457,14 +456,6 @@ class VideoPlayerViewModel {
 
     func getWristAccelerations() -> [(time: Double, value: Double)] {
         return cachedWristAcceleration
-    }
-
-    func getElbowAngles() -> [(time: Double, value: Double)] {
-        return cachedElbowAngle
-    }
-
-    func getShoulderToWristDistances() -> [(time: Double, value: Double)] {
-        return cachedShoulderWristDistance
     }
 
     // MARK: - Private Computation Methods (called once)
@@ -532,134 +523,93 @@ class VideoPlayerViewModel {
         return accelerations
     }
 
-    /// Calculate elbow angle over time
-    private func computeElbowAngles() -> [(time: Double, value: Double)] {
-        return poseData.compactMap { frame -> (time: Double, value: Double)? in
-            guard let pose = frame.detectedPoses.first,
-                  let shoulder = pose.joints[.rightShoulder],
-                  let elbow = pose.joints[.rightElbow],
-                  let wrist = pose.joints[.rightWrist] else { return nil }
+    /// Calculate horizontal (X) wrist velocity over time
+    /// Positive = moving right (forward for right-handed player)
+    private func computeWristVelocitiesX() -> [(time: Double, value: Double)] {
+        let xPositions = computeWristXPositions()
+        guard xPositions.count >= 2 else { return [] }
 
-            let angle = calculateAngle(shoulder.position, elbow.position, wrist.position)
-            // Normalize to 0-1 (assuming angle range 0-180 degrees)
-            return (time: frame.timestamp, value: angle / 180.0)
+        var velocities: [(time: Double, value: Double)] = []
+
+        for i in 1..<xPositions.count {
+            let dt = xPositions[i].time - xPositions[i-1].time
+            guard dt > 0 else { continue }
+
+            let dx = xPositions[i].value - xPositions[i-1].value
+            let vx = dx / dt  // Keep sign for direction
+
+            velocities.append((time: xPositions[i].time, value: vx))
         }
-    }
 
-    /// Calculate shoulder-to-wrist distance over time
-    private func computeShoulderToWristDistances() -> [(time: Double, value: Double)] {
-        return poseData.compactMap { frame -> (time: Double, value: Double)? in
-            guard let pose = frame.detectedPoses.first,
-                  let shoulder = pose.joints[.rightShoulder],
-                  let wrist = pose.joints[.rightWrist] else { return nil }
-
-            let dist = distance(shoulder.position, wrist.position)
-            return (time: frame.timestamp, value: dist)
-        }
+        return velocities
     }
 
     // MARK: - Swing Detection
 
-    /// Detect forehand swing starts using composite feature analysis
-    private func detectForehandSwings() {
+    /// Detect acceleration peaks - simple and straightforward
+    private func detectSwingsSimple() {
         detectedSwingStarts.removeAll()
 
-        guard cachedWristVelocity.count >= 3,
-              cachedWristAcceleration.count >= 2,
-              cachedWristX.count >= 3 else {
-            print("Not enough data for swing detection")
+        guard cachedWristAcceleration.count > 10 else {
+            print("Acceleration peak detection: Not enough data")
             return
         }
 
-        var lastSwingTime: Double = -999.0  // Track last detected swing to enforce rest period
+        print("Acceleration peak detection starting...")
+        print("  Data points: \(cachedWristAcceleration.count)")
+        print("  Parameters: minPeakHeight=\(minPeakHeight*100)%, peakRange=\(peakRange)s")
 
-        // Scan through the timeline looking for swing initiation patterns
-        for i in 2..<cachedWristVelocity.count {
-            let time = cachedWristVelocity[i].time
-            let velocity = cachedWristVelocity[i].value
-            let prevVelocity = cachedWristVelocity[i-1].value
+        // Find global maximum
+        let globalMax = cachedWristAcceleration.map { $0.value }.max() ?? 1.0
+        let threshold = globalMax * minPeakHeight
 
-            // Enforce minimum rest period between swings
-            guard time - lastSwingTime > minRestPeriod else { continue }
+        print("  Global max acceleration: \(String(format: "%.3f", globalMax))")
+        print("  Threshold: \(String(format: "%.3f", threshold)) (\(minPeakHeight*100)% of max)")
 
-            // Stage 1: Two detection paths
-            var triggered = false
-            var detectionMethod = ""
+        // Find all local maxima above threshold with peak range enforcement
+        var peaks: [(time: Double, value: Double)] = []
 
-            // Path A: Standard velocity threshold
-            let velocityTriggered = velocity > velocityThreshold && prevVelocity < velocityThreshold
-            if velocityTriggered {
-                triggered = true
-                detectionMethod = "velocity"
-            }
+        for i in 1..<(cachedWristAcceleration.count - 1) {
+            let prev = cachedWristAcceleration[i - 1].value
+            let curr = cachedWristAcceleration[i].value
+            let next = cachedWristAcceleration[i + 1].value
 
-            // Path B: Early detection via acceleration spike (if enabled)
-            if !triggered && useEarlyDetection && i-1 < cachedWristAcceleration.count {
-                let accel = cachedWristAcceleration[i-1].value
-                let prevAccel = i >= 2 && i-2 < cachedWristAcceleration.count ? cachedWristAcceleration[i-2].value : 0.0
+            // Is it a local maximum above threshold?
+            if curr > prev && curr > next && curr >= threshold {
+                let time = cachedWristAcceleration[i].time
 
-                // Detect acceleration spike with rising velocity (but below main threshold)
-                let accelSpike = accel > accelerationThreshold && accel > prevAccel * 1.5
-                let velocityRising = velocity > earlyDetectionVelocity && velocity > prevVelocity
-
-                if accelSpike && velocityRising {
-                    triggered = true
-                    detectionMethod = "acceleration-first"
-                }
-            }
-
-            if !triggered { continue }
-
-            // Stage 2: Composite verification (check at least 1 additional criterion)
-            var criteriaCount = 1  // Already have velocity
-
-            // Criterion 2: Acceleration spike
-            if i-1 < cachedWristAcceleration.count {
-                let accel = cachedWristAcceleration[i-1].value
-                if accel > accelerationThreshold {
-                    criteriaCount += 1
-                }
-            }
-
-            // Criterion 3: Look back for rest state (low velocity window)
-            if i >= 3 {
-                let restWindow = cachedWristVelocity[(i-3)..<i].map { $0.value }
-                let avgRestVelocity = restWindow.reduce(0.0, +) / Double(restWindow.count)
-                if avgRestVelocity < velocityThreshold * 0.5 {
-                    criteriaCount += 1
-                }
-            }
-
-            // Require at least 2 criteria to confirm swing start (or 1 for early detection)
-            let requiredCriteria = (detectionMethod == "acceleration-first") ? 1 : 2
-
-            if criteriaCount >= requiredCriteria {
-                // Refine: Look backward to find the actual start (where velocity was minimal)
-                var startIndex = i
-                let lookBackFrames = (detectionMethod == "acceleration-first") ? 8 : 5
-
-                for j in stride(from: i-1, through: max(0, i-lookBackFrames), by: -1) {
-                    let checkThreshold = (detectionMethod == "acceleration-first") ? earlyDetectionVelocity * 0.5 : velocityThreshold * 0.3
-                    if cachedWristVelocity[j].value < checkThreshold {
-                        startIndex = j + 1  // Start is just after the rest point
-                        break
+                // Check peak range from last detected peak
+                if let lastPeak = peaks.last {
+                    let timeSinceLastPeak = time - lastPeak.time
+                    if timeSinceLastPeak >= peakRange {
+                        peaks.append((time: time, value: curr))
+                    } else {
+                        // Within range: keep the higher peak
+                        if curr > lastPeak.value {
+                            peaks.removeLast()
+                            peaks.append((time: time, value: curr))
+                        }
                     }
+                } else {
+                    peaks.append((time: time, value: curr))
                 }
-
-                let swingStartTime = cachedWristVelocity[startIndex].time
-                detectedSwingStarts.append(swingStartTime)
-                lastSwingTime = swingStartTime
-
-                print("Forehand swing detected at t=\(String(format: "%.2f", swingStartTime))s via \(detectionMethod)")
             }
         }
 
-        print("Total swings detected: \(detectedSwingStarts.count)")
+        // Store peak times as swing starts
+        detectedSwingStarts = peaks.map { $0.time }
+
+        // Print results
+        for (index, peak) in peaks.enumerated() {
+            print("  Peak \(index + 1): time=\(String(format: "%.2f", peak.time))s, value=\(String(format: "%.3f", peak.value))")
+        }
+
+        print("Detection complete: \(detectedSwingStarts.count) peaks found")
     }
 
-    /// Re-run swing detection with current threshold settings
+    /// Re-run swing detection with current parameter settings
     func redetectSwings() {
-        print("Re-detecting swings with updated thresholds...")
-        detectForehandSwings()
+        print("\n--- Re-detecting swings ---")
+        detectSwingsSimple()
     }
 }

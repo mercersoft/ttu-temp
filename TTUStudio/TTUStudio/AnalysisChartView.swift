@@ -142,9 +142,6 @@ struct AnalysisChartView: View {
 
     // MARK: - Feature Plots
     private func featurePlots(in size: CGSize) -> some View {
-        let chartWidth = size.width - 2 * padding
-        let chartHeight = size.height - padding - topPadding
-
         return ZStack {
             // Plot wrist X (blue)
             plotFeature(viewModel.getWristXPositions(), color: .blue, in: size)
@@ -157,12 +154,6 @@ struct AnalysisChartView: View {
 
             // Plot wrist acceleration (orange) - need to normalize
             plotFeature(normalizeFeature(viewModel.getWristAccelerations()), color: .orange, in: size)
-
-            // Plot elbow angle (purple) - already normalized 0-1
-            plotFeature(viewModel.getElbowAngles(), color: .purple, in: size)
-
-            // Plot shoulder-to-wrist distance (cyan) - need to normalize
-            plotFeature(normalizeFeature(viewModel.getShoulderToWristDistances()), color: .cyan, in: size)
         }
     }
 
@@ -214,9 +205,7 @@ struct AnalysisChartView: View {
             ("Wrist X", .blue),
             ("Wrist Y", .green),
             ("Velocity", .red),
-            ("Acceleration", .orange),
-            ("Elbow Angle", .purple),
-            ("Reach", .cyan)
+            ("Acceleration", .orange)
         ]
 
         return VStack(alignment: .leading, spacing: 4) {
@@ -247,9 +236,10 @@ struct AnalysisChartView: View {
         let chartHeight = size.height - padding - topPadding
 
         return ZStack {
-            ForEach(Array(viewModel.detectedSwingStarts.enumerated()), id: \.offset) { index, swingTime in
+            // Peak markers (green)
+            ForEach(Array(viewModel.detectedSwingStarts.enumerated()), id: \.offset) { index, peakTime in
                 if duration > 0 {
-                    let xPosition = padding + chartWidth * CGFloat(swingTime / duration)
+                    let xPosition = padding + chartWidth * CGFloat(peakTime / duration)
 
                     // Vertical dashed line
                     Path { path in
@@ -259,7 +249,7 @@ struct AnalysisChartView: View {
                     .stroke(Color.green, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
 
                     // Label at top
-                    Text("Swing \(index + 1)")
+                    Text("Peak \(index + 1)")
                         .font(.system(size: 8, weight: .medium))
                         .foregroundColor(.green)
                         .position(x: xPosition, y: topPadding - 5)
