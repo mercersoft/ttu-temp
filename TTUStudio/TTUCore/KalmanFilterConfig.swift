@@ -1,6 +1,6 @@
 //
 //  KalmanFilterConfig.swift
-//  TTUStudio
+//  TTUCore
 //
 //  Configuration parameters for Kalman filtering of pose joints
 //
@@ -9,24 +9,38 @@ import Foundation
 import Vision
 
 /// Configuration for a single joint's Kalman filter
-struct KalmanFilterConfig {
+public struct KalmanFilterConfig {
     /// Measurement noise variance (R)
-    var measurementNoise: Double
+    public var measurementNoise: Double
 
     /// Velocity process noise (Q_velocity)
-    var velocityProcessNoise: Double
+    public var velocityProcessNoise: Double
 
     /// Minimum confidence threshold (reject measurements below this)
-    var minConfidence: Float
+    public var minConfidence: Float
 
     /// Maximum innovation distance (reject outliers beyond this)
-    var maxInnovationDistance: Double
+    public var maxInnovationDistance: Double
 
     /// Maximum number of consecutive missing frames before reset
-    var maxMissingFrames: Int
+    public var maxMissingFrames: Int
+
+    public init(
+        measurementNoise: Double,
+        velocityProcessNoise: Double,
+        minConfidence: Float,
+        maxInnovationDistance: Double,
+        maxMissingFrames: Int
+    ) {
+        self.measurementNoise = measurementNoise
+        self.velocityProcessNoise = velocityProcessNoise
+        self.minConfidence = minConfidence
+        self.maxInnovationDistance = maxInnovationDistance
+        self.maxMissingFrames = maxMissingFrames
+    }
 
     /// Get joint-specific configuration with default parameters
-    static func forJoint(_ joint: VNHumanBodyPoseObservation.JointName) -> KalmanFilterConfig {
+    public static func forJoint(_ joint: VNHumanBodyPoseObservation.JointName) -> KalmanFilterConfig {
         switch joint {
         case .leftWrist, .rightWrist:
             // Fast, dynamic, critical for stroke analysis
@@ -71,7 +85,7 @@ struct KalmanFilterConfig {
     }
 
     /// Compute process noise matrix Q(dt) using continuous white noise acceleration model
-    func processNoise(dt: Double) -> Matrix4x4 {
+    public func processNoise(dt: Double) -> Matrix4x4 {
         let dt2 = dt * dt
         let dt3 = dt2 * dt
         let dt4 = dt3 * dt
@@ -89,7 +103,7 @@ struct KalmanFilterConfig {
     }
 
     /// Compute measurement noise matrix R weighted by confidence
-    func measurementNoise(confidence: Float?) -> Matrix2x2 {
+    public func measurementNoise(confidence: Float?) -> Matrix2x2 {
         var R = measurementNoise
 
         // Weight by confidence: high confidence → low noise → trust measurement
@@ -103,16 +117,18 @@ struct KalmanFilterConfig {
 
 /// Global filter settings that can be adjusted by user
 @Observable
-class FilterSettings {
+public class FilterSettings {
     /// Master smoothing strength (0 = no filtering, 1 = maximum smoothing)
-    var smoothingStrength: Double = 0.5
+    public var smoothingStrength: Double = 0.5
 
     /// Enable/disable Kalman filtering
-    var filteringEnabled: Bool = true
+    public var filteringEnabled: Bool = true
+
+    public init() {}
 
     /// Apply smoothing strength multiplier to velocity process noise
     /// Lower Q_velocity → more smoothing
-    func adjustedConfig(base: KalmanFilterConfig) -> KalmanFilterConfig {
+    public func adjustedConfig(base: KalmanFilterConfig) -> KalmanFilterConfig {
         var adjusted = base
 
         if !filteringEnabled {

@@ -1,6 +1,6 @@
 //
 //  Matrix.swift
-//  TTUStudio
+//  TTUCore
 //
 //  Basic matrix operations for Kalman filtering
 //
@@ -8,24 +8,24 @@
 import Foundation
 
 /// 2x2 matrix for measurement covariance and innovation
-struct Matrix2x2 {
+public struct Matrix2x2 {
     var data: [[Double]]
 
-    init(_ d: [[Double]]) {
+    public init(_ d: [[Double]]) {
         assert(d.count == 2 && d[0].count == 2 && d[1].count == 2)
         self.data = d
     }
 
-    static var identity: Matrix2x2 {
+    public static var identity: Matrix2x2 {
         return Matrix2x2([[1, 0], [0, 1]])
     }
 
-    static func scalar(_ value: Double) -> Matrix2x2 {
+    public static func scalar(_ value: Double) -> Matrix2x2 {
         return Matrix2x2([[value, 0], [0, value]])
     }
 
     /// Matrix inverse for 2x2
-    func inverse() -> Matrix2x2? {
+    public func inverse() -> Matrix2x2? {
         let det = data[0][0] * data[1][1] - data[0][1] * data[1][0]
         guard abs(det) > 1e-10 else { return nil }
 
@@ -36,22 +36,22 @@ struct Matrix2x2 {
         ])
     }
 
-    subscript(row: Int, col: Int) -> Double {
+    public subscript(row: Int, col: Int) -> Double {
         get { data[row][col] }
         set { data[row][col] = newValue }
     }
 }
 
 /// 4x4 matrix for state covariance
-struct Matrix4x4 {
+public struct Matrix4x4 {
     var data: [[Double]]
 
-    init(_ d: [[Double]]) {
+    public init(_ d: [[Double]]) {
         assert(d.count == 4 && d.allSatisfy { $0.count == 4 })
         self.data = d
     }
 
-    static var identity: Matrix4x4 {
+    public static var identity: Matrix4x4 {
         return Matrix4x4([
             [1, 0, 0, 0],
             [0, 1, 0, 0],
@@ -60,7 +60,7 @@ struct Matrix4x4 {
         ])
     }
 
-    static func zeros() -> Matrix4x4 {
+    public static func zeros() -> Matrix4x4 {
         return Matrix4x4([
             [0, 0, 0, 0],
             [0, 0, 0, 0],
@@ -69,22 +69,22 @@ struct Matrix4x4 {
         ])
     }
 
-    subscript(row: Int, col: Int) -> Double {
+    public subscript(row: Int, col: Int) -> Double {
         get { data[row][col] }
         set { data[row][col] = newValue }
     }
 }
 
 /// 4x2 matrix for Kalman gain
-struct Matrix4x2 {
+public struct Matrix4x2 {
     var data: [[Double]]
 
-    init(_ d: [[Double]]) {
+    public init(_ d: [[Double]]) {
         assert(d.count == 4 && d.allSatisfy { $0.count == 2 })
         self.data = d
     }
 
-    static func zeros() -> Matrix4x2 {
+    public static func zeros() -> Matrix4x2 {
         return Matrix4x2([
             [0, 0],
             [0, 0],
@@ -93,93 +93,93 @@ struct Matrix4x2 {
         ])
     }
 
-    subscript(row: Int, col: Int) -> Double {
+    public subscript(row: Int, col: Int) -> Double {
         get { data[row][col] }
         set { data[row][col] = newValue }
     }
 }
 
 /// 2x4 matrix for measurement projection
-struct Matrix2x4 {
+public struct Matrix2x4 {
     var data: [[Double]]
 
-    init(_ d: [[Double]]) {
+    public init(_ d: [[Double]]) {
         assert(d.count == 2 && d.allSatisfy { $0.count == 4 })
         self.data = d
     }
 
-    subscript(row: Int, col: Int) -> Double {
+    public subscript(row: Int, col: Int) -> Double {
         get { data[row][col] }
     }
 }
 
 /// 4D vector for state [x, y, vx, vy]
-struct Vector4 {
+public struct Vector4 {
     var data: [Double]
 
-    init(_ d: [Double]) {
+    public init(_ d: [Double]) {
         assert(d.count == 4)
         self.data = d
     }
 
-    init(x: Double, y: Double, vx: Double, vy: Double) {
+    public init(x: Double, y: Double, vx: Double, vy: Double) {
         self.data = [x, y, vx, vy]
     }
 
-    var x: Double {
+    public var x: Double {
         get { data[0] }
         set { data[0] = newValue }
     }
 
-    var y: Double {
+    public var y: Double {
         get { data[1] }
         set { data[1] = newValue }
     }
 
-    var vx: Double {
+    public var vx: Double {
         get { data[2] }
         set { data[2] = newValue }
     }
 
-    var vy: Double {
+    public var vy: Double {
         get { data[3] }
         set { data[3] = newValue }
     }
 
-    subscript(index: Int) -> Double {
+    public subscript(index: Int) -> Double {
         get { data[index] }
         set { data[index] = newValue }
     }
 
-    static func zeros() -> Vector4 {
+    public static func zeros() -> Vector4 {
         return Vector4([0, 0, 0, 0])
     }
 }
 
 /// 2D vector for measurements [x, y]
-struct Vector2 {
+public struct Vector2 {
     var data: [Double]
 
-    init(_ d: [Double]) {
+    public init(_ d: [Double]) {
         assert(d.count == 2)
         self.data = d
     }
 
-    init(x: Double, y: Double) {
+    public init(x: Double, y: Double) {
         self.data = [x, y]
     }
 
-    var x: Double {
+    public var x: Double {
         get { data[0] }
         set { data[0] = newValue }
     }
 
-    var y: Double {
+    public var y: Double {
         get { data[1] }
         set { data[1] = newValue }
     }
 
-    subscript(index: Int) -> Double {
+    public subscript(index: Int) -> Double {
         get { data[index] }
         set { data[index] = newValue }
     }
@@ -188,7 +188,7 @@ struct Vector2 {
 // MARK: - Matrix Operations
 
 /// Multiply 4x4 matrix by 4D vector
-func * (lhs: Matrix4x4, rhs: Vector4) -> Vector4 {
+public func * (lhs: Matrix4x4, rhs: Vector4) -> Vector4 {
     var result = [Double](repeating: 0, count: 4)
     for i in 0..<4 {
         for j in 0..<4 {
@@ -199,7 +199,7 @@ func * (lhs: Matrix4x4, rhs: Vector4) -> Vector4 {
 }
 
 /// Multiply 4x4 matrices
-func * (lhs: Matrix4x4, rhs: Matrix4x4) -> Matrix4x4 {
+public func * (lhs: Matrix4x4, rhs: Matrix4x4) -> Matrix4x4 {
     var result = Matrix4x4.zeros()
     for i in 0..<4 {
         for j in 0..<4 {
@@ -212,7 +212,7 @@ func * (lhs: Matrix4x4, rhs: Matrix4x4) -> Matrix4x4 {
 }
 
 /// Transpose 4x4 matrix
-func transpose(_ m: Matrix4x4) -> Matrix4x4 {
+public func transpose(_ m: Matrix4x4) -> Matrix4x4 {
     var result = Matrix4x4.zeros()
     for i in 0..<4 {
         for j in 0..<4 {
@@ -223,7 +223,7 @@ func transpose(_ m: Matrix4x4) -> Matrix4x4 {
 }
 
 /// Add 4x4 matrices
-func + (lhs: Matrix4x4, rhs: Matrix4x4) -> Matrix4x4 {
+public func + (lhs: Matrix4x4, rhs: Matrix4x4) -> Matrix4x4 {
     var result = Matrix4x4.zeros()
     for i in 0..<4 {
         for j in 0..<4 {
@@ -234,7 +234,7 @@ func + (lhs: Matrix4x4, rhs: Matrix4x4) -> Matrix4x4 {
 }
 
 /// Subtract 4x4 matrices
-func - (lhs: Matrix4x4, rhs: Matrix4x4) -> Matrix4x4 {
+public func - (lhs: Matrix4x4, rhs: Matrix4x4) -> Matrix4x4 {
     var result = Matrix4x4.zeros()
     for i in 0..<4 {
         for j in 0..<4 {
@@ -245,7 +245,7 @@ func - (lhs: Matrix4x4, rhs: Matrix4x4) -> Matrix4x4 {
 }
 
 /// Add 4D vectors
-func + (lhs: Vector4, rhs: Vector4) -> Vector4 {
+public func + (lhs: Vector4, rhs: Vector4) -> Vector4 {
     return Vector4([
         lhs[0] + rhs[0],
         lhs[1] + rhs[1],
@@ -255,7 +255,7 @@ func + (lhs: Vector4, rhs: Vector4) -> Vector4 {
 }
 
 /// Subtract 4D vectors
-func - (lhs: Vector4, rhs: Vector4) -> Vector4 {
+public func - (lhs: Vector4, rhs: Vector4) -> Vector4 {
     return Vector4([
         lhs[0] - rhs[0],
         lhs[1] - rhs[1],
@@ -265,7 +265,7 @@ func - (lhs: Vector4, rhs: Vector4) -> Vector4 {
 }
 
 /// Multiply 2x4 matrix by 4D vector
-func * (lhs: Matrix2x4, rhs: Vector4) -> Vector2 {
+public func * (lhs: Matrix2x4, rhs: Vector4) -> Vector2 {
     var result = [Double](repeating: 0, count: 2)
     for i in 0..<2 {
         for j in 0..<4 {
@@ -276,7 +276,7 @@ func * (lhs: Matrix2x4, rhs: Vector4) -> Vector2 {
 }
 
 /// Multiply 2x4 by 4x4 matrix (returns 2x4)
-func * (lhs: Matrix2x4, rhs: Matrix4x4) -> Matrix2x4 {
+public func * (lhs: Matrix2x4, rhs: Matrix4x4) -> Matrix2x4 {
     var result = [[Double]](repeating: [Double](repeating: 0, count: 4), count: 2)
     for i in 0..<2 {
         for j in 0..<4 {
@@ -289,7 +289,7 @@ func * (lhs: Matrix2x4, rhs: Matrix4x4) -> Matrix2x4 {
 }
 
 /// Multiply 4x4 by 2x4 transpose (returns 4x2)
-func multiplyByTranspose(_ lhs: Matrix4x4, _ rhs: Matrix2x4) -> Matrix4x2 {
+public func multiplyByTranspose(_ lhs: Matrix4x4, _ rhs: Matrix2x4) -> Matrix4x2 {
     var result = Matrix4x2.zeros()
     for i in 0..<4 {
         for j in 0..<2 {
@@ -302,7 +302,7 @@ func multiplyByTranspose(_ lhs: Matrix4x4, _ rhs: Matrix2x4) -> Matrix4x2 {
 }
 
 /// Multiply 4x2 by 2x2 (returns 4x2)
-func * (lhs: Matrix4x2, rhs: Matrix2x2) -> Matrix4x2 {
+public func * (lhs: Matrix4x2, rhs: Matrix2x2) -> Matrix4x2 {
     var result = Matrix4x2.zeros()
     for i in 0..<4 {
         for j in 0..<2 {
@@ -315,7 +315,7 @@ func * (lhs: Matrix4x2, rhs: Matrix2x2) -> Matrix4x2 {
 }
 
 /// Multiply 4x2 by 2D vector (returns 4D vector)
-func * (lhs: Matrix4x2, rhs: Vector2) -> Vector4 {
+public func * (lhs: Matrix4x2, rhs: Vector2) -> Vector4 {
     var result = [Double](repeating: 0, count: 4)
     for i in 0..<4 {
         for j in 0..<2 {
@@ -326,12 +326,12 @@ func * (lhs: Matrix4x2, rhs: Vector2) -> Vector4 {
 }
 
 /// Subtract 2D vectors
-func - (lhs: Vector2, rhs: Vector2) -> Vector2 {
+public func - (lhs: Vector2, rhs: Vector2) -> Vector2 {
     return Vector2([lhs[0] - rhs[0], lhs[1] - rhs[1]])
 }
 
 /// Multiply 2x4 by 4x2 (returns 2x2)
-func * (lhs: Matrix2x4, rhs: Matrix4x2) -> Matrix2x2 {
+public func * (lhs: Matrix2x4, rhs: Matrix4x2) -> Matrix2x2 {
     var result = [[Double]](repeating: [Double](repeating: 0, count: 2), count: 2)
     for i in 0..<2 {
         for j in 0..<2 {
@@ -344,7 +344,7 @@ func * (lhs: Matrix2x4, rhs: Matrix4x2) -> Matrix2x2 {
 }
 
 /// Add 2x2 matrices
-func + (lhs: Matrix2x2, rhs: Matrix2x2) -> Matrix2x2 {
+public func + (lhs: Matrix2x2, rhs: Matrix2x2) -> Matrix2x2 {
     return Matrix2x2([
         [lhs[0, 0] + rhs[0, 0], lhs[0, 1] + rhs[0, 1]],
         [lhs[1, 0] + rhs[1, 0], lhs[1, 1] + rhs[1, 1]]
@@ -352,7 +352,7 @@ func + (lhs: Matrix2x2, rhs: Matrix2x2) -> Matrix2x2 {
 }
 
 /// Scale 4x4 matrix
-func * (lhs: Double, rhs: Matrix4x4) -> Matrix4x4 {
+public func * (lhs: Double, rhs: Matrix4x4) -> Matrix4x4 {
     var result = Matrix4x4.zeros()
     for i in 0..<4 {
         for j in 0..<4 {
@@ -363,7 +363,7 @@ func * (lhs: Double, rhs: Matrix4x4) -> Matrix4x4 {
 }
 
 /// Distance between two 2D points
-func distance(_ p1: CGPoint, _ p2: CGPoint) -> Double {
+public func distance(_ p1: CGPoint, _ p2: CGPoint) -> Double {
     let dx = p1.x - p2.x
     let dy = p1.y - p2.y
     return sqrt(dx * dx + dy * dy)

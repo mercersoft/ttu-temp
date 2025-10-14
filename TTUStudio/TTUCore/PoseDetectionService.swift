@@ -1,6 +1,6 @@
 //
 //  PoseDetectionService.swift
-//  TTUStudio
+//  TTUCore
 //
 //  Created by Philipp Schmid on 10/11/25.
 //
@@ -10,7 +10,9 @@ import AVFoundation
 import Vision
 import CoreImage
 
-actor PoseDetectionService {
+public actor PoseDetectionService {
+
+    public init() {}
 
     // Cache the video orientation for this processing session
     private var videoOrientation: CGImagePropertyOrientation = .up
@@ -18,7 +20,7 @@ actor PoseDetectionService {
     /// Process video and extract poses from every Nth frame
     /// progressHandler receives: (progress, status, poseData?)
     /// poseData is provided for each detected frame for incremental processing
-    func processPoses(
+    public func processPoses(
         from asset: AVAsset,
         frameInterval: Int = 2,
         progressHandler: @escaping @Sendable (Double, String, PoseData?) -> Void
@@ -161,7 +163,7 @@ actor PoseDetectionService {
     }
 }
 
-enum PoseDetectionError: Error {
+public enum PoseDetectionError: Error {
     case noVideoTrack
     case readerFailed(Error?)
 }

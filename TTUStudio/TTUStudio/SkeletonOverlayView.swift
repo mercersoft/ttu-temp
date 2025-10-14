@@ -7,6 +7,7 @@
 
 import SwiftUI
 import Vision
+import TTUCore
 
 struct SkeletonOverlayView: View {
     let poseData: PoseData?

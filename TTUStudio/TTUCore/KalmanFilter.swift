@@ -1,6 +1,6 @@
 //
 //  KalmanFilter.swift
-//  TTUStudio
+//  TTUCore
 //
 //  4D Constant Velocity Kalman Filter for pose joint tracking
 //
@@ -9,7 +9,7 @@ import Foundation
 import CoreGraphics
 
 /// Kalman filter for a single joint with 4D state [x, y, vx, vy]
-class KalmanFilter {
+public class KalmanFilter {
     /// State vector: [x, y, vx, vy]
     private var state: Vector4
 
@@ -31,7 +31,7 @@ class KalmanFilter {
     /// Measurement matrix H = [1 0 0 0; 0 1 0 0] (extracts position from state)
     private let H = Matrix2x4([[1, 0, 0, 0], [0, 1, 0, 0]])
 
-    init(config: KalmanFilterConfig) {
+    public init(config: KalmanFilterConfig) {
         self.config = config
 
         // Initialize state to zero (will be set on first measurement)
@@ -47,22 +47,22 @@ class KalmanFilter {
     }
 
     /// Current position estimate
-    var position: CGPoint {
+    public var position: CGPoint {
         return CGPoint(x: state.x, y: state.y)
     }
 
     /// Current velocity estimate
-    var velocity: CGPoint {
+    public var velocity: CGPoint {
         return CGPoint(x: state.vx, y: state.vy)
     }
 
     /// Whether this filter has valid state
-    var valid: Bool {
+    public var valid: Bool {
         return isValid
     }
 
     /// Process a new observation (or nil if joint not detected)
-    func process(observation: DetectedPose.Joint?, timestamp: Double) {
+    public func process(observation: DetectedPose.Joint?, timestamp: Double) {
         // Calculate time delta
         let dt: Double
         if let last = lastTimestamp {
@@ -202,7 +202,7 @@ class KalmanFilter {
     }
 
     /// Reset the filter (e.g., after long gap or when reinitializing)
-    func reset() {
+    public func reset() {
         state = Vector4.zeros()
         covariance = Matrix4x4([
             [1.0, 0,   0,   0  ],

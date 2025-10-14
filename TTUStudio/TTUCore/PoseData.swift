@@ -1,6 +1,6 @@
 //
 //  PoseData.swift
-//  TTUStudio
+//  TTUCore
 //
 //  Created by Philipp Schmid on 10/11/25.
 //
@@ -9,26 +9,42 @@ import Foundation
 import Vision
 
 /// Stores pose detection data for a single frame
-struct PoseData {
-    let frameNumber: Int
-    let timestamp: Double
-    let detectedPoses: [DetectedPose]
+public struct PoseData {
+    public let frameNumber: Int
+    public let timestamp: Double
+    public let detectedPoses: [DetectedPose]
+
+    public init(frameNumber: Int, timestamp: Double, detectedPoses: [DetectedPose]) {
+        self.frameNumber = frameNumber
+        self.timestamp = timestamp
+        self.detectedPoses = detectedPoses
+    }
 }
 
 /// Represents a single detected person's pose with all COCO keypoints
-struct DetectedPose {
-    let joints: [VNHumanBodyPoseObservation.JointName: Joint]
-    let confidence: Float
+public struct DetectedPose {
+    public let joints: [VNHumanBodyPoseObservation.JointName: Joint]
+    public let confidence: Float
 
-    struct Joint {
-        let position: CGPoint  // Normalized coordinates (0-1)
-        let confidence: Float
+    public struct Joint {
+        public let position: CGPoint  // Normalized coordinates (0-1)
+        public let confidence: Float
+
+        public init(position: CGPoint, confidence: Float) {
+            self.position = position
+            self.confidence = confidence
+        }
+    }
+
+    public init(joints: [VNHumanBodyPoseObservation.JointName: Joint], confidence: Float) {
+        self.joints = joints
+        self.confidence = confidence
     }
 }
 
 extension DetectedPose {
     /// Initialize from Vision's pose observation
-    init?(from observation: VNHumanBodyPoseObservation) {
+    public init?(from observation: VNHumanBodyPoseObservation) {
         guard let recognizedPoints = try? observation.recognizedPoints(.all) else {
             return nil
         }
@@ -58,7 +74,7 @@ extension DetectedPose {
     }
 
     /// Get body skeleton connections for drawing (excluding head/face)
-    static let skeletonConnections: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName)] = [
+    public static let skeletonConnections: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName)] = [
         // Arms
         (.leftShoulder, .leftElbow),
         (.rightShoulder, .rightElbow),
