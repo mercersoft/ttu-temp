@@ -37,8 +37,8 @@
 
 /* Begin PBXFileReference section */
 		A72440932E9AAEB100CA7620 /* TTUStudio.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TTUStudio.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A75BCC212E9E00B8001D4C81 /* TTUConsole.xcodeproj */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.pb-project"; name = TTUConsole.xcodeproj; path = /Users/phs/Desktop/TTUConsole/TTUConsole.xcodeproj; sourceTree = "<absolute>"; };
 		A75BCC2E2E9E04B8001D4C81 /* TTUCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = TTUCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		A75BCC8B2E9E0D82001D4C81 /* TTUConsole.xcodeproj */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.pb-project"; name = TTUConsole.xcodeproj; path = TTUConsole/TTUConsole.xcodeproj; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -76,7 +76,7 @@
 		A724408A2E9AAEB100CA7620 = {
 			isa = PBXGroup;
 			children = (
-				A75BCC212E9E00B8001D4C81 /* TTUConsole.xcodeproj */,
+				A75BCC8B2E9E0D82001D4C81 /* TTUConsole.xcodeproj */,
 				A72440952E9AAEB100CA7620 /* TTUStudio */,
 				A75BCC2F2E9E04B8001D4C81 /* TTUCore */,
 				A72440942E9AAEB100CA7620 /* Products */,
@@ -92,7 +92,7 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		A75BCC242E9E00B9001D4C81 /* Products */ = {
+		A75BCC8C2E9E0D82001D4C81 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -191,8 +191,8 @@
 			projectDirPath = "";
 			projectReferences = (
 				{
-					ProductGroup = A75BCC242E9E00B9001D4C81 /* Products */;
-					ProjectRef = A75BCC212E9E00B8001D4C81 /* TTUConsole.xcodeproj */;
+					ProductGroup = A75BCC8C2E9E0D82001D4C81 /* Products */;
+					ProjectRef = A75BCC8B2E9E0D82001D4C81 /* TTUConsole.xcodeproj */;
 				},
 			);
 			projectRoot = "";
