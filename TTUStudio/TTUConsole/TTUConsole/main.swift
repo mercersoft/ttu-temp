@@ -38,6 +38,7 @@ struct AnalysisConfig {
     var minSwingDuration: Double = 0.4
     var maxSwingDuration: Double = 1.5
     var groundTruthPath: String? = nil
+    var outputVideoPath: String? = nil
 
     static func parse(from arguments: [String]) -> (config: AnalysisConfig, videoPath: String?) {
         var config = AnalysisConfig()
@@ -91,6 +92,11 @@ struct AnalysisConfig {
             case "--ground-truth":
                 if i + 1 < arguments.count {
                     config.groundTruthPath = arguments[i + 1]
+                    i += 1
+                }
+            case "--output-video":
+                if i + 1 < arguments.count {
+                    config.outputVideoPath = arguments[i + 1]
                     i += 1
                 }
             default:
@@ -187,6 +193,8 @@ struct TTUConsole {
         print("                          0.0 = light filtering, 1.0 = heavy smoothing")
         print("\nEvaluation:")
         print("  --ground-truth <file>   JSON file with swing annotations")
+        print("\nOutput:")
+        print("  --output-video <file>   Create annotated video with swing overlays")
         print("\nOther:")
         print("  -h, --help              Show this help message")
         print("\nExamples:")
@@ -392,6 +400,25 @@ struct TTUConsole {
         let outputURL = url.deletingPathExtension().appendingPathExtension("json")
         print("Exporting results to: \(outputURL.lastPathComponent)")
         try exportResults(engine: analysisEngine, config: config, metrics: metrics, to: outputURL, videoURL: url)
+
+        // Create annotated video if requested
+        if let videoOutputPath = config.outputVideoPath {
+            print("\nCreating annotated video...")
+            let videoOutputURL = URL(fileURLWithPath: videoOutputPath)
+            let annotator = VideoAnnotator()
+
+            try await annotator.createAnnotatedVideo(
+                sourceURL: url,
+                outputURL: videoOutputURL,
+                engine: analysisEngine
+            ) { progress, status in
+                if progress >= 1.0 || Int(progress * 100) % 10 == 0 {
+                    print(String(format: "  Progress: %.0f%% - %@", progress * 100, status))
+                }
+            }
+
+            print("Annotated video saved to: \(videoOutputURL.lastPathComponent)")
+        }
 
         print("\nAnalysis complete!")
     }
