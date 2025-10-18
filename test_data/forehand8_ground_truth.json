@@ -1,0 +1,21 @@
+{
+  "video_file": "forehand8.MOV",
+  "swings": [
+    {"start": 9.00},
+    {"start": 10.06},
+    {"start": 12.60},
+    {"start": 13.50},
+    {"start": 18.93},
+    {"start": 19.70},
+    {"start": 23.33},
+    {"start": 24.39},
+    {"start": 28.87},
+    {"start": 29.85},
+    {"start": 32.52},
+    {"start": 33.46},
+    {"start": 36.41},
+    {"start": 37.31},
+    {"start": 39.73},
+    {"start": 40.68}
+  ]
+}

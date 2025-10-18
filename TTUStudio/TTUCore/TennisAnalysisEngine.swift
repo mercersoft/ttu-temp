@@ -37,6 +37,8 @@ public class TennisAnalysisEngine {
     // Detection parameters
     public var minPeakHeight: Double = 0.30
     public var peakRange: Double = 0.5
+    public var validStartTime: Double = 0.0  // Ignore events before this time
+    public var validEndTime: Double = Double.infinity  // Ignore events after this time
 
     public init() {}
 
@@ -261,7 +263,7 @@ public class TennisAnalysisEngine {
 
     // MARK: - Swing Detection
 
-    /// Detect acceleration peaks
+    /// Detect acceleration peaks (swing starts) and wrist Y peaks (swing ends)
     public func detectSwings() {
         detectedSwingStarts.removeAll()
 
@@ -270,19 +272,20 @@ public class TennisAnalysisEngine {
             return
         }
 
-        print("Acceleration peak detection starting...")
-        print("  Data points: \(cachedWristAcceleration.count)")
+        print("Swing detection starting...")
+        print("  Acceleration data points: \(cachedWristAcceleration.count)")
+        print("  Wrist Y data points: \(cachedWristY.count)")
         print("  Parameters: minPeakHeight=\(minPeakHeight*100)%, peakRange=\(peakRange)s")
 
-        // Find global maximum
+        // Find global maximum for acceleration
         let globalMax = cachedWristAcceleration.map { $0.value }.max() ?? 1.0
         let threshold = globalMax * minPeakHeight
 
-        print("  Global max: \(String(format: "%.3f", globalMax))")
+        print("  Acceleration max: \(String(format: "%.3f", globalMax))")
         print("  Threshold: \(String(format: "%.3f", threshold))")
 
-        // Find all local maxima above threshold
-        var peaks: [(time: Double, value: Double)] = []
+        // Step 1: Find acceleration peaks (swing starts)
+        var accelPeaks: [(time: Double, value: Double)] = []
 
         for i in 1..<(cachedWristAcceleration.count - 1) {
             let prev = cachedWristAcceleration[i - 1].value
@@ -292,27 +295,97 @@ public class TennisAnalysisEngine {
             if curr > prev && curr > next && curr >= threshold {
                 let time = cachedWristAcceleration[i].time
 
-                if let lastPeak = peaks.last {
+                if let lastPeak = accelPeaks.last {
                     let timeSinceLastPeak = time - lastPeak.time
                     if timeSinceLastPeak >= peakRange {
-                        peaks.append((time: time, value: curr))
+                        accelPeaks.append((time: time, value: curr))
                     } else if curr > lastPeak.value {
-                        peaks.removeLast()
-                        peaks.append((time: time, value: curr))
+                        accelPeaks.removeLast()
+                        accelPeaks.append((time: time, value: curr))
                     }
                 } else {
-                    peaks.append((time: time, value: curr))
+                    accelPeaks.append((time: time, value: curr))
                 }
             }
         }
 
-        detectedSwingStarts = peaks.map { $0.time }
+        print("  Found \(accelPeaks.count) acceleration peaks (swing starts)")
 
-        for (index, peak) in peaks.enumerated() {
-            print("  Peak \(index + 1): time=\(String(format: "%.2f", peak.time))s, value=\(String(format: "%.3f", peak.value))")
+        // Step 2: For each swing start, find the corresponding wrist Y peak (swing end)
+        var allEvents: [(time: Double, type: String)] = []
+        var usedEndTimes = Set<Double>()
+        let endTimeTolerance = 0.1  // Consider ends within 0.1s as duplicates
+
+        for (index, startPeak) in accelPeaks.enumerated() {
+            // Add the swing start
+            allEvents.append((time: startPeak.time, type: "start"))
+            print("  Swing \(index + 1) start: \(String(format: "%.2f", startPeak.time))s")
+
+            // Look for wrist Y peak within next 2 seconds, avoiding already-used ends
+            if let endTime = findNextWristYPeak(after: startPeak.time, maxLookAhead: 2.0, excluding: usedEndTimes, tolerance: endTimeTolerance) {
+                allEvents.append((time: endTime, type: "end"))
+                usedEndTimes.insert(endTime)
+                print("    → end: \(String(format: "%.2f", endTime))s (Δ=\(String(format: "%.2f", endTime - startPeak.time))s)")
+            } else {
+                print("    → end: NOT FOUND (or already used)")
+            }
         }
 
-        print("Detection complete: \(detectedSwingStarts.count) peaks found")
+        // Sort all events by time and extract timestamps
+        let allTimestamps = allEvents.sorted { $0.time < $1.time }.map { $0.time }
+
+        // Filter by valid time range
+        let filteredTimestamps = allTimestamps.filter { time in
+            time >= validStartTime && time <= validEndTime
+        }
+
+        detectedSwingStarts = filteredTimestamps
+
+        let totalEnds = usedEndTimes.count
+        let filteredCount = allTimestamps.count - filteredTimestamps.count
+        if filteredCount > 0 {
+            print("  Filtered out \(filteredCount) events outside time range [\(validStartTime), \(validEndTime)]")
+        }
+        print("Detection complete: \(detectedSwingStarts.count) total events (\(accelPeaks.count) starts + \(totalEnds) unique ends)")
+    }
+
+    /// Find the next local maximum in wrist Y position after a given time, excluding already-used peaks
+    private func findNextWristYPeak(after startTime: Double, maxLookAhead: Double, excluding usedTimes: Set<Double> = [], tolerance: Double = 0.1) -> Double? {
+        let endTime = startTime + maxLookAhead
+
+        // Find the window of wrist Y data to search
+        var searchWindow: [(time: Double, value: Double)] = []
+        for point in cachedWristY {
+            if point.time > startTime && point.time <= endTime {
+                searchWindow.append(point)
+            }
+        }
+
+        guard searchWindow.count >= 3 else { return nil }
+
+        // Find all local maxima in the search window
+        var localMaxima: [(time: Double, value: Double)] = []
+
+        for i in 1..<(searchWindow.count - 1) {
+            let prev = searchWindow[i - 1].value
+            let curr = searchWindow[i].value
+            let next = searchWindow[i + 1].value
+
+            // Is this a local maximum?
+            if curr > prev && curr > next {
+                localMaxima.append((time: searchWindow[i].time, value: curr))
+            }
+        }
+
+        // Filter out already-used peaks (within tolerance)
+        let availableMaxima = localMaxima.filter { candidate in
+            !usedTimes.contains { usedTime in
+                abs(candidate.time - usedTime) < tolerance
+            }
+        }
+
+        // Return the highest available peak
+        return availableMaxima.max(by: { $0.value < $1.value })?.time
     }
 
     /// Re-detect swings with current parameters

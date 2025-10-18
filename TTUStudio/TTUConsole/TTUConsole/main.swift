@@ -9,9 +9,108 @@ import Foundation
 import AVFoundation
 import TTUCore
 
-@main
+// MARK: - Ground Truth Models
+
+struct GroundTruth: Codable {
+    let videoFile: String
+    let swings: [SwingAnnotation]
+
+    enum CodingKeys: String, CodingKey {
+        case videoFile = "video_file"
+        case swings
+    }
+}
+
+struct SwingAnnotation: Codable {
+    let start: Double  // timestamp in seconds
+    let end: Double?   // optional end timestamp
+}
+
+// MARK: - Configuration
+
+struct AnalysisConfig {
+    var minPeakHeight: Double = 0.35
+    var peakRange: Double = 0.5
+    var smoothingStrength: Double = 0.5
+    var frameInterval: Int = 2
+    var validStartTime: Double = 5.0
+    var validEndTime: Double = 42.0
+    var groundTruthPath: String? = nil
+
+    static func parse(from arguments: [String]) -> (config: AnalysisConfig, videoPath: String?) {
+        var config = AnalysisConfig()
+        var videoPath: String? = nil
+
+        var i = 1
+        while i < arguments.count {
+            let arg = arguments[i]
+
+            switch arg {
+            case "--min-peak-height":
+                if i + 1 < arguments.count, let value = Double(arguments[i + 1]) {
+                    config.minPeakHeight = value
+                    i += 1
+                }
+            case "--peak-range":
+                if i + 1 < arguments.count, let value = Double(arguments[i + 1]) {
+                    config.peakRange = value
+                    i += 1
+                }
+            case "--smoothing-strength":
+                if i + 1 < arguments.count, let value = Double(arguments[i + 1]) {
+                    config.smoothingStrength = value
+                    i += 1
+                }
+            case "--frame-interval":
+                if i + 1 < arguments.count, let value = Int(arguments[i + 1]) {
+                    config.frameInterval = value
+                    i += 1
+                }
+            case "--start-time":
+                if i + 1 < arguments.count, let value = Double(arguments[i + 1]) {
+                    config.validStartTime = value
+                    i += 1
+                }
+            case "--end-time":
+                if i + 1 < arguments.count, let value = Double(arguments[i + 1]) {
+                    config.validEndTime = value
+                    i += 1
+                }
+            case "--ground-truth":
+                if i + 1 < arguments.count {
+                    config.groundTruthPath = arguments[i + 1]
+                    i += 1
+                }
+            default:
+                if !arg.hasPrefix("-") && videoPath == nil {
+                    videoPath = arg
+                }
+            }
+
+            i += 1
+        }
+
+        return (config, videoPath)
+    }
+}
+
+// MARK: - Evaluation Metrics
+
+struct EvaluationMetrics {
+    let truePositives: Int
+    let falsePositives: Int
+    let falseNegatives: Int
+    let precision: Double
+    let recall: Double
+    let f1Score: Double
+    let meanTimingError: Double
+    let matches: [(detected: Double, groundTruth: Double, error: Double)]
+}
+
+// MARK: - Main
+
 struct TTUConsole {
-    static func main() async {
+    static func run() async {
         print("TTUConsole - Tennis Analysis CLI")
         print("===================================\n")
 
@@ -23,14 +122,16 @@ struct TTUConsole {
             return
         }
 
-        // Validate arguments
-        guard arguments.count > 1 else {
+        // Parse arguments
+        let (config, videoPath) = AnalysisConfig.parse(from: arguments)
+
+        // Validate video path
+        guard let videoPath = videoPath else {
             print("Error: No video file specified\n")
             printUsage()
             return
         }
 
-        let videoPath = arguments[1]
         let videoURL = URL(fileURLWithPath: videoPath)
 
         // Check if file exists
@@ -39,26 +140,119 @@ struct TTUConsole {
             return
         }
 
+        // Load ground truth if specified
+        var groundTruth: GroundTruth? = nil
+        if let gtPath = config.groundTruthPath {
+            do {
+                groundTruth = try loadGroundTruth(from: gtPath)
+                print("Loaded ground truth: \(groundTruth!.swings.count) annotated swings\n")
+            } catch {
+                print("Warning: Failed to load ground truth: \(error.localizedDescription)\n")
+            }
+        }
+
         do {
-            try await processVideo(url: videoURL)
+            try await processVideo(url: videoURL, config: config, groundTruth: groundTruth)
         } catch {
             print("\nError: \(error.localizedDescription)")
         }
     }
 
     static func printUsage() {
-        print("Usage: TTUConsole <video_file>")
+        print("Usage: TTUConsole <video_file> [options]")
         print("\nArguments:")
-        print("  <video_file>    Path to video file (MOV format)")
-        print("\nOptions:")
-        print("  -h, --help      Show this help message")
-        print("\nExample:")
-        print("  TTUConsole /path/to/tennis_video.mov")
+        print("  <video_file>            Path to video file (MOV format)")
+        print("\nDetection Parameters:")
+        print("  --min-peak-height <n>   Peak threshold (0.0-1.0, default: 0.35)")
+        print("  --peak-range <sec>      Min time between peaks (default: 0.5)")
+        print("  --frame-interval <n>    Process every Nth frame (default: 2)")
+        print("  --start-time <sec>      Ignore events before this time (default: 5.0)")
+        print("  --end-time <sec>        Ignore events after this time (default: 42.0)")
+        print("\nKalman Filter Parameters:")
+        print("  --smoothing-strength <n> Smoothing strength (0.0-1.0, default: 0.5)")
+        print("                          0.0 = light filtering, 1.0 = heavy smoothing")
+        print("\nEvaluation:")
+        print("  --ground-truth <file>   JSON file with swing annotations")
+        print("\nOther:")
+        print("  -h, --help              Show this help message")
+        print("\nExamples:")
+        print("  # Basic analysis")
+        print("  TTUConsole tennis_video.mov")
+        print("")
+        print("  # With custom parameters")
+        print("  TTUConsole tennis_video.mov --min-peak-height 0.35 --start-time 5 --end-time 42")
+        print("")
+        print("  # Parameter optimization with ground truth")
+        print("  TTUConsole tennis_video.mov --ground-truth swings.json --min-peak-height 0.35")
         print("\nOutput:")
         print("  Creates a JSON file with analysis results in the same directory")
+        print("\nGround Truth Format (JSON):")
+        print("  {")
+        print("    \"video_file\": \"tennis_video.mov\",")
+        print("    \"swings\": [")
+        print("      {\"start\": 1.23, \"end\": 2.45},")
+        print("      {\"start\": 4.56, \"end\": 5.78}")
+        print("    ]")
+        print("  }")
     }
 
-    static func processVideo(url: URL) async throws {
+    static func loadGroundTruth(from path: String) throws -> GroundTruth {
+        let url = URL(fileURLWithPath: path)
+        let data = try Data(contentsOf: url)
+        let decoder = JSONDecoder()
+        return try decoder.decode(GroundTruth.self, from: data)
+    }
+
+    static func evaluateDetection(detected: [Double], groundTruth: [Double], tolerance: Double = 0.5) -> EvaluationMetrics {
+        var matches: [(detected: Double, groundTruth: Double, error: Double)] = []
+        var usedGroundTruth = Set<Int>()
+        var usedDetected = Set<Int>()
+
+        // Find matches within tolerance
+        for (detectedIdx, detectedTime) in detected.enumerated() {
+            var bestMatch: (gtIdx: Int, error: Double)? = nil
+
+            for (gtIdx, gtTime) in groundTruth.enumerated() {
+                if usedGroundTruth.contains(gtIdx) { continue }
+
+                let error = abs(detectedTime - gtTime)
+                if error <= tolerance {
+                    if bestMatch == nil || error < bestMatch!.error {
+                        bestMatch = (gtIdx, error)
+                    }
+                }
+            }
+
+            if let match = bestMatch {
+                matches.append((detected: detectedTime, groundTruth: groundTruth[match.gtIdx], error: match.error))
+                usedGroundTruth.insert(match.gtIdx)
+                usedDetected.insert(detectedIdx)
+            }
+        }
+
+        let truePositives = matches.count
+        let falsePositives = detected.count - truePositives
+        let falseNegatives = groundTruth.count - truePositives
+
+        let precision = truePositives > 0 ? Double(truePositives) / Double(detected.count) : 0.0
+        let recall = truePositives > 0 ? Double(truePositives) / Double(groundTruth.count) : 0.0
+        let f1Score = (precision + recall) > 0 ? 2 * (precision * recall) / (precision + recall) : 0.0
+
+        let meanTimingError = matches.isEmpty ? 0.0 : matches.map { $0.error }.reduce(0, +) / Double(matches.count)
+
+        return EvaluationMetrics(
+            truePositives: truePositives,
+            falsePositives: falsePositives,
+            falseNegatives: falseNegatives,
+            precision: precision,
+            recall: recall,
+            f1Score: f1Score,
+            meanTimingError: meanTimingError,
+            matches: matches
+        )
+    }
+
+    static func processVideo(url: URL, config: AnalysisConfig, groundTruth: GroundTruth?) async throws {
         print("Loading video: \(url.lastPathComponent)")
 
         let asset = AVURLAsset(url: url)
@@ -82,13 +276,20 @@ struct TTUConsole {
         let poseService = PoseDetectionService()
         let analysisEngine = TennisAnalysisEngine()
 
+        // Apply configuration
+        analysisEngine.minPeakHeight = config.minPeakHeight
+        analysisEngine.peakRange = config.peakRange
+        analysisEngine.filterSettings.smoothingStrength = config.smoothingStrength
+        analysisEngine.validStartTime = config.validStartTime
+        analysisEngine.validEndTime = config.validEndTime
+
         // Process video
         print("Processing video frames...")
         var lastProgress: Double = 0.0
 
         let poses = try await poseService.processPoses(
             from: asset,
-            frameInterval: 2
+            frameInterval: config.frameInterval
         ) { progress, status, poseData in
             // Report progress in 10% increments
             if progress - lastProgress >= 0.1 || progress >= 1.0 {
@@ -126,15 +327,60 @@ struct TTUConsole {
             print("\nNo swings detected")
         }
 
+        // Evaluate against ground truth if provided
+        var metrics: EvaluationMetrics? = nil
+        if let gt = groundTruth {
+            let gtStarts = gt.swings.map { $0.start }
+            metrics = evaluateDetection(detected: analysisEngine.detectedSwingStarts, groundTruth: gtStarts)
+
+            print("\n=== EVALUATION ===")
+            print("Ground truth swings: \(gt.swings.count)")
+            print("Matches: \(metrics!.truePositives)")
+            print("False positives: \(metrics!.falsePositives)")
+            print("False negatives: \(metrics!.falseNegatives)")
+            print(String(format: "Precision: %.3f", metrics!.precision))
+            print(String(format: "Recall: %.3f", metrics!.recall))
+            print(String(format: "F1 Score: %.3f", metrics!.f1Score))
+            print(String(format: "Mean timing error: %.3fs", metrics!.meanTimingError))
+
+            if !metrics!.matches.isEmpty {
+                print("\nMatched swings:")
+                for (i, match) in metrics!.matches.enumerated() {
+                    print(String(format: "  %d: detected=%@, truth=%@, error=%.3fs",
+                                 i + 1,
+                                 formatTime(match.detected),
+                                 formatTime(match.groundTruth),
+                                 match.error))
+                }
+            }
+        }
+
+        // Print structured results summary for AI optimization
+        print("\n=== RESULTS ===")
+        print("Config: min_peak_height=\(config.minPeakHeight) peak_range=\(config.peakRange) smoothing_strength=\(config.smoothingStrength) frame_interval=\(config.frameInterval) time_bounds=[\(config.validStartTime), \(config.validEndTime)]")
+        print("Detected: \(analysisEngine.detectedSwingStarts.count) swings at [\(analysisEngine.detectedSwingStarts.map { String(format: "%.2f", $0) }.joined(separator: ", "))]")
+
+        if let gt = groundTruth {
+            let gtStarts = gt.swings.map { $0.start }
+            print("Ground_Truth: \(gtStarts.count) swings at [\(gtStarts.map { String(format: "%.2f", $0) }.joined(separator: ", "))]")
+
+            if let m = metrics {
+                print(String(format: "Metrics: precision=%.3f recall=%.3f f1=%.3f mean_error=%.3fs tp=%d fp=%d fn=%d",
+                             m.precision, m.recall, m.f1Score, m.meanTimingError,
+                             m.truePositives, m.falsePositives, m.falseNegatives))
+            }
+        }
+        print("=== END RESULTS ===\n")
+
         // Export results
         let outputURL = url.deletingPathExtension().appendingPathExtension("json")
-        print("\nExporting results to: \(outputURL.lastPathComponent)")
-        try exportResults(engine: analysisEngine, to: outputURL, videoURL: url)
+        print("Exporting results to: \(outputURL.lastPathComponent)")
+        try exportResults(engine: analysisEngine, config: config, metrics: metrics, to: outputURL, videoURL: url)
 
         print("\nAnalysis complete!")
     }
 
-    static func exportResults(engine: TennisAnalysisEngine, to url: URL, videoURL: URL) throws {
+    static func exportResults(engine: TennisAnalysisEngine, config: AnalysisConfig, metrics: EvaluationMetrics?, to url: URL, videoURL: URL) throws {
         var results: [String: Any] = [:]
 
         // Video metadata
@@ -163,15 +409,35 @@ struct TTUConsole {
             "acceleration": engine.cachedWristAcceleration.map { ["time": $0.time, "value": $0.value] }
         ]
 
-        // Detection parameters
+        // Detection parameters (from config)
         results["detection_parameters"] = [
-            "min_peak_height": engine.minPeakHeight,
-            "peak_range": engine.peakRange,
+            "min_peak_height": config.minPeakHeight,
+            "peak_range": config.peakRange,
+            "frame_interval": config.frameInterval,
             "filter_settings": [
-                "process_noise": engine.filterSettings.processNoise,
-                "measurement_noise": engine.filterSettings.measurementNoise
+                "smoothing_strength": config.smoothingStrength
             ]
         ]
+
+        // Evaluation metrics if available
+        if let m = metrics {
+            results["evaluation"] = [
+                "true_positives": m.truePositives,
+                "false_positives": m.falsePositives,
+                "false_negatives": m.falseNegatives,
+                "precision": m.precision,
+                "recall": m.recall,
+                "f1_score": m.f1Score,
+                "mean_timing_error": m.meanTimingError,
+                "matches": m.matches.map { match in
+                    return [
+                        "detected": match.detected,
+                        "ground_truth": match.groundTruth,
+                        "error": match.error
+                    ]
+                }
+            ]
+        }
 
         // Write JSON
         let jsonData = try JSONSerialization.data(withJSONObject: results, options: .prettyPrinted)
@@ -185,3 +451,6 @@ struct TTUConsole {
         return String(format: "%02d:%02d.%02d", minutes, secs, centiseconds)
     }
 }
+
+// Entry point
+await TTUConsole.run()

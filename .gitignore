@@ -77,3 +77,10 @@ iOSInjectionProject/
 
 # macOS
 .DS_Store
+
+# Test data (videos and outputs)
+test_data/*.mov
+test_data/*.MOV
+test_data/*.mp4
+test_data/*.MP4
+test_data/*.json

@@ -1,0 +1,13 @@
+{
+  "video_file": "your_video.mov",
+  "swings": [
+    {"start": 9.00, "end": 10.06},
+    {"start": 12.60, "end": 13.50},
+    {"start": 18.93, "end": 1.70},
+    {"start": 23.33, "end": 24.39},
+    {"start": 28.87, "end": 28.85},
+    {"start": 32.52, "end": 33.46},
+    {"start": 36.41, "end": 37.31},
+    {"start": 39.73, "end": 40.68}
+  ]
+}
