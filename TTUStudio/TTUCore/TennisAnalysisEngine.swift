@@ -35,10 +35,12 @@ public class TennisAnalysisEngine {
     public var detectedSwingStarts: [Double] = []
 
     // Detection parameters
-    public var minPeakHeight: Double = 0.30
-    public var peakRange: Double = 0.5
+    public var minPeakHeight: Double = 0.30  // Peak threshold (30% of max acceleration)
+    public var peakRange: Double = 0.5  // Minimum time between acceleration peaks (seconds)
     public var validStartTime: Double = 0.0  // Ignore events before this time
     public var validEndTime: Double = Double.infinity  // Ignore events after this time
+    public var minSwingDuration: Double = 0.4  // Minimum swing duration (seconds)
+    public var maxSwingDuration: Double = 1.5  // Maximum swing duration (seconds)
 
     public init() {}
 
@@ -316,20 +318,33 @@ public class TennisAnalysisEngine {
         var usedEndTimes = Set<Double>()
         let endTimeTolerance = 0.1  // Consider ends within 0.1s as duplicates
 
+        var validSwingCount = 0
+        var rejectedByDuration = 0
+
         for (index, startPeak) in accelPeaks.enumerated() {
-            // Add the swing start
-            allEvents.append((time: startPeak.time, type: "start"))
             print("  Swing \(index + 1) start: \(String(format: "%.2f", startPeak.time))s")
 
             // Look for wrist Y peak within next 2 seconds, avoiding already-used ends
             if let endTime = findNextWristYPeak(after: startPeak.time, maxLookAhead: 2.0, excluding: usedEndTimes, tolerance: endTimeTolerance) {
-                allEvents.append((time: endTime, type: "end"))
-                usedEndTimes.insert(endTime)
-                print("    → end: \(String(format: "%.2f", endTime))s (Δ=\(String(format: "%.2f", endTime - startPeak.time))s)")
+                let duration = endTime - startPeak.time
+
+                // Validate swing duration
+                if duration >= minSwingDuration && duration <= maxSwingDuration {
+                    allEvents.append((time: startPeak.time, type: "start"))
+                    allEvents.append((time: endTime, type: "end"))
+                    usedEndTimes.insert(endTime)
+                    validSwingCount += 1
+                    print("    → end: \(String(format: "%.2f", endTime))s (Δ=\(String(format: "%.2f", duration))s) ✓")
+                } else {
+                    rejectedByDuration += 1
+                    print("    → end: \(String(format: "%.2f", endTime))s (Δ=\(String(format: "%.2f", duration))s) ✗ REJECTED (duration out of range [\(minSwingDuration), \(maxSwingDuration)])")
+                }
             } else {
                 print("    → end: NOT FOUND (or already used)")
             }
         }
+
+        print("  Valid swings: \(validSwingCount), Rejected by duration: \(rejectedByDuration)")
 
         // Sort all events by time and extract timestamps
         let allTimestamps = allEvents.sorted { $0.time < $1.time }.map { $0.time }
@@ -341,12 +356,11 @@ public class TennisAnalysisEngine {
 
         detectedSwingStarts = filteredTimestamps
 
-        let totalEnds = usedEndTimes.count
         let filteredCount = allTimestamps.count - filteredTimestamps.count
         if filteredCount > 0 {
             print("  Filtered out \(filteredCount) events outside time range [\(validStartTime), \(validEndTime)]")
         }
-        print("Detection complete: \(detectedSwingStarts.count) total events (\(accelPeaks.count) starts + \(totalEnds) unique ends)")
+        print("Detection complete: \(detectedSwingStarts.count) total events (from \(validSwingCount) valid swings, \(rejectedByDuration) rejected)")
     }
 
     /// Find the next local maximum in wrist Y position after a given time, excluding already-used peaks

@@ -29,12 +29,14 @@ struct SwingAnnotation: Codable {
 // MARK: - Configuration
 
 struct AnalysisConfig {
-    var minPeakHeight: Double = 0.35
+    var minPeakHeight: Double = 0.30
     var peakRange: Double = 0.5
     var smoothingStrength: Double = 0.5
     var frameInterval: Int = 2
-    var validStartTime: Double = 5.0
-    var validEndTime: Double = 42.0
+    var validStartTime: Double = 0.0
+    var validEndTime: Double = Double.infinity
+    var minSwingDuration: Double = 0.4
+    var maxSwingDuration: Double = 1.5
     var groundTruthPath: String? = nil
 
     static func parse(from arguments: [String]) -> (config: AnalysisConfig, videoPath: String?) {
@@ -74,6 +76,16 @@ struct AnalysisConfig {
             case "--end-time":
                 if i + 1 < arguments.count, let value = Double(arguments[i + 1]) {
                     config.validEndTime = value
+                    i += 1
+                }
+            case "--min-swing-duration":
+                if i + 1 < arguments.count, let value = Double(arguments[i + 1]) {
+                    config.minSwingDuration = value
+                    i += 1
+                }
+            case "--max-swing-duration":
+                if i + 1 < arguments.count, let value = Double(arguments[i + 1]) {
+                    config.maxSwingDuration = value
                     i += 1
                 }
             case "--ground-truth":
@@ -163,11 +175,13 @@ struct TTUConsole {
         print("\nArguments:")
         print("  <video_file>            Path to video file (MOV format)")
         print("\nDetection Parameters:")
-        print("  --min-peak-height <n>   Peak threshold (0.0-1.0, default: 0.35)")
+        print("  --min-peak-height <n>   Peak threshold (0.0-1.0, default: 0.30)")
         print("  --peak-range <sec>      Min time between peaks (default: 0.5)")
         print("  --frame-interval <n>    Process every Nth frame (default: 2)")
-        print("  --start-time <sec>      Ignore events before this time (default: 5.0)")
-        print("  --end-time <sec>        Ignore events after this time (default: 42.0)")
+        print("  --start-time <sec>      Ignore events before this time (default: 0.0)")
+        print("  --end-time <sec>        Ignore events after this time (default: infinity)")
+        print("  --min-swing-duration <sec> Min swing duration (default: 0.4)")
+        print("  --max-swing-duration <sec> Max swing duration (default: 1.5)")
         print("\nKalman Filter Parameters:")
         print("  --smoothing-strength <n> Smoothing strength (0.0-1.0, default: 0.5)")
         print("                          0.0 = light filtering, 1.0 = heavy smoothing")
@@ -180,10 +194,10 @@ struct TTUConsole {
         print("  TTUConsole tennis_video.mov")
         print("")
         print("  # With custom parameters")
-        print("  TTUConsole tennis_video.mov --min-peak-height 0.35 --start-time 5 --end-time 42")
+        print("  TTUConsole tennis_video.mov --min-peak-height 0.30 --start-time 5 --end-time 42")
         print("")
         print("  # Parameter optimization with ground truth")
-        print("  TTUConsole tennis_video.mov --ground-truth swings.json --min-peak-height 0.35")
+        print("  TTUConsole tennis_video.mov --ground-truth swings.json --min-peak-height 0.30")
         print("\nOutput:")
         print("  Creates a JSON file with analysis results in the same directory")
         print("\nGround Truth Format (JSON):")
@@ -282,6 +296,8 @@ struct TTUConsole {
         analysisEngine.filterSettings.smoothingStrength = config.smoothingStrength
         analysisEngine.validStartTime = config.validStartTime
         analysisEngine.validEndTime = config.validEndTime
+        analysisEngine.minSwingDuration = config.minSwingDuration
+        analysisEngine.maxSwingDuration = config.maxSwingDuration
 
         // Process video
         print("Processing video frames...")
@@ -357,7 +373,7 @@ struct TTUConsole {
 
         // Print structured results summary for AI optimization
         print("\n=== RESULTS ===")
-        print("Config: min_peak_height=\(config.minPeakHeight) peak_range=\(config.peakRange) smoothing_strength=\(config.smoothingStrength) frame_interval=\(config.frameInterval) time_bounds=[\(config.validStartTime), \(config.validEndTime)]")
+        print("Config: min_peak_height=\(config.minPeakHeight) peak_range=\(config.peakRange) smoothing_strength=\(config.smoothingStrength) frame_interval=\(config.frameInterval) time_bounds=[\(config.validStartTime), \(config.validEndTime)] swing_duration=[\(config.minSwingDuration), \(config.maxSwingDuration)]")
         print("Detected: \(analysisEngine.detectedSwingStarts.count) swings at [\(analysisEngine.detectedSwingStarts.map { String(format: "%.2f", $0) }.joined(separator: ", "))]")
 
         if let gt = groundTruth {
@@ -414,6 +430,10 @@ struct TTUConsole {
             "min_peak_height": config.minPeakHeight,
             "peak_range": config.peakRange,
             "frame_interval": config.frameInterval,
+            "valid_start_time": config.validStartTime,
+            "valid_end_time": config.validEndTime,
+            "min_swing_duration": config.minSwingDuration,
+            "max_swing_duration": config.maxSwingDuration,
             "filter_settings": [
                 "smoothing_strength": config.smoothingStrength
             ]
