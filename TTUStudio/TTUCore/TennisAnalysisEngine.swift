@@ -316,10 +316,13 @@ public class TennisAnalysisEngine {
         // Step 2: For each swing start, find the corresponding wrist Y peak (swing end)
         var allEvents: [(time: Double, type: String)] = []
         var usedEndTimes = Set<Double>()
+        var validSwings: [(start: Double, end: Double)] = []  // Track valid swing time ranges
         let endTimeTolerance = 0.1  // Consider ends within 0.1s as duplicates
+        let overlapTolerance = 0.2  // Allow small overlaps up to 0.2s
 
         var validSwingCount = 0
         var rejectedByDuration = 0
+        var rejectedByOverlap = 0
 
         for (index, startPeak) in accelPeaks.enumerated() {
             print("  Swing \(index + 1) start: \(String(format: "%.2f", startPeak.time))s")
@@ -329,22 +332,48 @@ public class TennisAnalysisEngine {
                 let duration = endTime - startPeak.time
 
                 // Validate swing duration
-                if duration >= minSwingDuration && duration <= maxSwingDuration {
+                guard duration >= minSwingDuration && duration <= maxSwingDuration else {
+                    rejectedByDuration += 1
+                    print("    → end: \(String(format: "%.2f", endTime))s (Δ=\(String(format: "%.2f", duration))s) ✗ REJECTED (duration out of range [\(minSwingDuration), \(maxSwingDuration)])")
+                    continue
+                }
+
+                // Check for overlap with existing valid swings
+                var overlaps = false
+                for existingSwing in validSwings {
+                    // Reject if new swing's start falls within an existing swing (with small tolerance)
+                    if startPeak.time >= (existingSwing.start - overlapTolerance) &&
+                       startPeak.time <= (existingSwing.end + overlapTolerance) {
+                        overlaps = true
+                        rejectedByOverlap += 1
+                        print("    → end: \(String(format: "%.2f", endTime))s (Δ=\(String(format: "%.2f", duration))s) ✗ REJECTED (start overlaps with existing swing at \(String(format: "%.2f", existingSwing.start))s-\(String(format: "%.2f", existingSwing.end))s)")
+                        break
+                    }
+
+                    // Also reject if new swing's end falls within an existing swing
+                    if endTime >= (existingSwing.start - overlapTolerance) &&
+                       endTime <= (existingSwing.end + overlapTolerance) {
+                        overlaps = true
+                        rejectedByOverlap += 1
+                        print("    → end: \(String(format: "%.2f", endTime))s (Δ=\(String(format: "%.2f", duration))s) ✗ REJECTED (end overlaps with existing swing at \(String(format: "%.2f", existingSwing.start))s-\(String(format: "%.2f", existingSwing.end))s)")
+                        break
+                    }
+                }
+
+                if !overlaps {
                     allEvents.append((time: startPeak.time, type: "start"))
                     allEvents.append((time: endTime, type: "end"))
                     usedEndTimes.insert(endTime)
+                    validSwings.append((start: startPeak.time, end: endTime))
                     validSwingCount += 1
                     print("    → end: \(String(format: "%.2f", endTime))s (Δ=\(String(format: "%.2f", duration))s) ✓")
-                } else {
-                    rejectedByDuration += 1
-                    print("    → end: \(String(format: "%.2f", endTime))s (Δ=\(String(format: "%.2f", duration))s) ✗ REJECTED (duration out of range [\(minSwingDuration), \(maxSwingDuration)])")
                 }
             } else {
                 print("    → end: NOT FOUND (or already used)")
             }
         }
 
-        print("  Valid swings: \(validSwingCount), Rejected by duration: \(rejectedByDuration)")
+        print("  Valid swings: \(validSwingCount), Rejected by duration: \(rejectedByDuration), Rejected by overlap: \(rejectedByOverlap)")
 
         // Sort all events by time and extract timestamps
         let allTimestamps = allEvents.sorted { $0.time < $1.time }.map { $0.time }
