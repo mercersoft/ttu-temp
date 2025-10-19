@@ -26,6 +26,9 @@ public actor VideoAnnotator {
 
     public init() {}
 
+    // Store video orientation for coordinate conversion
+    private var videoOrientation: CGImagePropertyOrientation = .up
+
     /// Create annotated video with swing detection overlays
     public func createAnnotatedVideo(
         sourceURL: URL,
@@ -46,6 +49,10 @@ public actor VideoAnnotator {
         let frameRate = try await videoTrack.load(.nominalFrameRate)
         let naturalSize = try await videoTrack.load(.naturalSize)
         let preferredTransform = try await videoTrack.load(.preferredTransform)
+
+        // Detect video orientation from transform
+        videoOrientation = cgImageOrientationFromTransform(preferredTransform)
+        print("Video annotation orientation: \(videoOrientation)")
 
         // Setup reader
         let reader = try AVAssetReader(asset: asset)
@@ -73,7 +80,7 @@ public actor VideoAnnotator {
             ]
         )
         writerInput.expectsMediaDataInRealTime = false
-        writerInput.transform = preferredTransform  // Preserve video orientation
+        writerInput.transform = preferredTransform  // Rotate both video AND graphics together
 
         let writerAdaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: writerInput,
@@ -100,9 +107,6 @@ public actor VideoAnnotator {
         // Group events by time
         let events = detectEvents(from: engine.detectedSwingStarts)
 
-        // Calculate inverse transform for coordinate conversion
-        let inverseTransform = preferredTransform.inverted()
-
         // Process frames
         var frameCount: Int = 0
         var presentationTime = CMTime.zero
@@ -116,7 +120,7 @@ public actor VideoAnnotator {
 
             let timestamp = CMTimeGetSeconds(presentationTime)
 
-            // Find pose data for this frame
+            // Find pose data for this frame (from pre-processed engine data)
             let poseData = findNearestPose(at: timestamp, in: engine.filteredPoseData)
 
             // Create annotated frame
@@ -127,8 +131,7 @@ public actor VideoAnnotator {
                 events: events,
                 config: config,
                 videoSize: naturalSize,
-                totalDuration: duration.seconds,
-                inverseTransform: inverseTransform
+                totalDuration: duration.seconds
             ) {
                 // Wait for writer to be ready
                 while !writerInput.isReadyForMoreMediaData {
@@ -164,8 +167,7 @@ public actor VideoAnnotator {
         events: [Event],
         config: AnnotationConfig,
         videoSize: CGSize,
-        totalDuration: Double,
-        inverseTransform: CGAffineTransform
+        totalDuration: Double
     ) -> CVPixelBuffer? {
 
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
@@ -192,12 +194,12 @@ public actor VideoAnnotator {
 
         // Draw skeleton
         if config.showSkeleton, let pose = poseData?.detectedPoses.first {
-            drawSkeleton(context: context, pose: pose, videoSize: CGSize(width: width, height: height), isInSwing: isInSwing, transform: inverseTransform)
+            drawSkeleton(context: context, pose: pose, videoSize: CGSize(width: width, height: height), isInSwing: isInSwing)
         }
 
         // Draw event markers
         if config.showEventMarkers {
-            drawEventMarkers(context: context, timestamp: timestamp, events: events, videoSize: CGSize(width: width, height: height), pose: poseData?.detectedPoses.first, transform: inverseTransform)
+            drawEventMarkers(context: context, timestamp: timestamp, events: events, videoSize: CGSize(width: width, height: height), pose: poseData?.detectedPoses.first)
         }
 
         // Draw timeline
@@ -214,53 +216,66 @@ public actor VideoAnnotator {
         return pixelBuffer
     }
 
-    private func drawSkeleton(context: CGContext, pose: DetectedPose, videoSize: CGSize, isInSwing: Bool, transform: CGAffineTransform) {
-        let color = isInSwing ? CGColor(red: 1.0, green: 0.9, blue: 0.0, alpha: 1.0) : CGColor(red: 0.0, green: 1.0, blue: 0.0, alpha: 1.0)
-        let lineWidth: CGFloat = isInSwing ? 4.0 : 3.0
+    private func drawSkeleton(context: CGContext, pose: DetectedPose, videoSize: CGSize, isInSwing: Bool) {
+        // Draw only joint points (no skeleton lines) with color coding
+        for (jointName, joint) in pose.joints {
+            let point = convertPoint(joint.position, videoSize: videoSize)
 
-        context.setStrokeColor(color)
-        context.setLineWidth(lineWidth)
-        context.setLineCap(.round)
+            // Color joints by side (like TTUStudio)
+            let color: CGColor
+            let jointString = String(describing: jointName)
+            if jointString.contains("left") {
+                color = CGColor(red: 0.0, green: 0.5, blue: 1.0, alpha: 1.0)  // Blue for left
+            } else if jointString.contains("right") {
+                color = CGColor(red: 1.0, green: 0.6, blue: 0.0, alpha: 1.0)  // Orange for right
+            } else {
+                // Center joints (neck, root, nose)
+                color = isInSwing ? CGColor(red: 1.0, green: 0.9, blue: 0.0, alpha: 1.0) : CGColor(red: 0.0, green: 1.0, blue: 0.0, alpha: 1.0)
+            }
 
-        // COCO skeleton connections
-        let connections: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName)] = [
-            (.neck, .rightShoulder), (.rightShoulder, .rightElbow), (.rightElbow, .rightWrist),
-            (.neck, .leftShoulder), (.leftShoulder, .leftElbow), (.leftElbow, .leftWrist),
-            (.neck, .root), (.root, .rightHip), (.rightHip, .rightKnee), (.rightKnee, .rightAnkle),
-            (.root, .leftHip), (.leftHip, .leftKnee), (.leftKnee, .leftAnkle)
-        ]
-
-        for (joint1, joint2) in connections {
-            guard let p1 = pose.joints[joint1], let p2 = pose.joints[joint2] else { continue }
-
-            let point1 = convertPoint(p1.position, videoSize: videoSize, transform: transform)
-            let point2 = convertPoint(p2.position, videoSize: videoSize, transform: transform)
-
-            context.move(to: point1)
-            context.addLine(to: point2)
-            context.strokePath()
-        }
-
-        // Draw joints
-        for (_, joint) in pose.joints {
-            let point = convertPoint(joint.position, videoSize: videoSize, transform: transform)
             context.setFillColor(color)
-            context.fillEllipse(in: CGRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10))
+            context.fillEllipse(in: CGRect(x: point.x - 6, y: point.y - 6, width: 12, height: 12))
         }
     }
 
-    private func convertPoint(_ point: CGPoint, videoSize: CGSize, transform: CGAffineTransform) -> CGPoint {
-        // Vision coordinates are normalized (0-1) with origin at bottom-left
-        // First convert to pixel coordinates
-        var pixelPoint = CGPoint(x: point.x * videoSize.width, y: (1 - point.y) * videoSize.height)
+    private func convertPoint(_ point: CGPoint, videoSize: CGSize) -> CGPoint {
+        // Vision coordinates are in CORRECTED orientation (because we pass orientation to Vision during initial detection)
+        // But we're drawing on RAW pixel buffer (before transform is applied by player)
+        // So we need to convert from corrected space back to raw space
 
-        // Apply inverse transform to get back to raw buffer coordinates
-        pixelPoint = pixelPoint.applying(transform)
+        let pixelPoint: CGPoint
+
+        switch videoOrientation {
+        case .down:
+            // 180° rotation: flip both X and Y
+            pixelPoint = CGPoint(
+                x: (1.0 - point.x) * videoSize.width,
+                y: (1.0 - point.y) * videoSize.height
+            )
+        case .left:
+            // 90° CCW: swap and flip appropriately
+            pixelPoint = CGPoint(
+                x: point.y * videoSize.width,
+                y: point.x * videoSize.height
+            )
+        case .right:
+            // 90° CW: swap and flip appropriately
+            pixelPoint = CGPoint(
+                x: (1.0 - point.y) * videoSize.width,
+                y: (1.0 - point.x) * videoSize.height
+            )
+        default:  // .up and others
+            // Standard: just flip Y for Vision bottom-left → CG top-left
+            pixelPoint = CGPoint(
+                x: point.x * videoSize.width,
+                y: (1.0 - point.y) * videoSize.height
+            )
+        }
 
         return pixelPoint
     }
 
-    private func drawEventMarkers(context: CGContext, timestamp: Double, events: [Event], videoSize: CGSize, pose: DetectedPose?, transform: CGAffineTransform) {
+    private func drawEventMarkers(context: CGContext, timestamp: Double, events: [Event], videoSize: CGSize, pose: DetectedPose?) {
         for event in events {
             let timeDiff = abs(timestamp - event.time)
             if timeDiff > 0.5 { continue } // Only show markers for 0.5s
@@ -270,7 +285,7 @@ public actor VideoAnnotator {
             // Get wrist position if available
             var markerPosition = CGPoint(x: videoSize.width * 0.5, y: videoSize.height * 0.5)
             if let wrist = pose?.joints[.rightWrist] {
-                markerPosition = convertPoint(wrist.position, videoSize: videoSize, transform: transform)
+                markerPosition = convertPoint(wrist.position, videoSize: videoSize)
             }
 
             if event.type == .start {
@@ -300,9 +315,17 @@ public actor VideoAnnotator {
 
     private func drawTimeline(context: CGContext, timestamp: Double, events: [Event], totalDuration: Double, videoSize: CGSize) {
         let timelineHeight: CGFloat = 20
-        let timelineY: CGFloat = 10
+        let timelineY: CGFloat
         let timelineX: CGFloat = 50
         let timelineWidth = videoSize.width - 100
+
+        // Adjust Y position based on orientation
+        // For .down, put at bottom in raw space (will appear at top in output after 180° transform)
+        if videoOrientation == .down {
+            timelineY = videoSize.height - timelineHeight - 10
+        } else {
+            timelineY = 10
+        }
 
         // Background
         context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.5))
@@ -311,11 +334,25 @@ public actor VideoAnnotator {
         // Progress bar
         let progress = timestamp / totalDuration
         context.setFillColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.7))
-        context.fill(CGRect(x: timelineX, y: timelineY, width: timelineWidth * progress, height: timelineHeight))
+
+        if videoOrientation == .down {
+            // Draw from right to left in raw space (will be left to right in output after 180° transform)
+            let progressWidth = timelineWidth * progress
+            context.fill(CGRect(x: timelineX + timelineWidth - progressWidth, y: timelineY, width: progressWidth, height: timelineHeight))
+        } else {
+            context.fill(CGRect(x: timelineX, y: timelineY, width: timelineWidth * progress, height: timelineHeight))
+        }
 
         // Event markers
         for event in events {
-            let eventX = timelineX + (event.time / totalDuration) * timelineWidth
+            let eventProgress = event.time / totalDuration
+            let eventX: CGFloat
+            if videoOrientation == .down {
+                // Flip X position for .down orientation (right-to-left in raw becomes left-to-right in output)
+                eventX = timelineX + timelineWidth * (1 - eventProgress)
+            } else {
+                eventX = timelineX + eventProgress * timelineWidth
+            }
             let color = event.type == .start ? CGColor(red: 1.0, green: 0.0, blue: 0.0, alpha: 1.0) : CGColor(red: 0.0, green: 0.5, blue: 1.0, alpha: 1.0)
             context.setFillColor(color)
             context.fill(CGRect(x: eventX - 2, y: timelineY, width: 4, height: timelineHeight))
@@ -416,5 +453,24 @@ public actor VideoAnnotator {
 
     private func findNearestPose(at timestamp: Double, in poseData: [PoseData]) -> PoseData? {
         return poseData.min(by: { abs($0.timestamp - timestamp) < abs($1.timestamp - timestamp) })
+    }
+
+    /// Convert CGAffineTransform to CGImagePropertyOrientation
+    private func cgImageOrientationFromTransform(_ transform: CGAffineTransform) -> CGImagePropertyOrientation {
+        // Calculate the rotation angle from the transform matrix
+        let angle = atan2(transform.b, transform.a)
+
+        // Map angle to CGImagePropertyOrientation
+        if abs(angle) < 0.01 {
+            return .up
+        } else if abs(angle - .pi / 2) < 0.01 {
+            return .right
+        } else if abs(angle - .pi) < 0.01 || abs(angle + .pi) < 0.01 {
+            return .down
+        } else if abs(angle + .pi / 2) < 0.01 {
+            return .left
+        } else {
+            return .up
+        }
     }
 }
