@@ -453,12 +453,15 @@ struct TTUConsole {
         ]
 
         // Detection parameters (from config)
+        // JSON can't serialize infinity, so use string or null
+        let validEndTimeJSON: Any = config.validEndTime.isInfinite ? "inf" : config.validEndTime
+
         results["detection_parameters"] = [
             "min_peak_height": config.minPeakHeight,
             "peak_range": config.peakRange,
             "frame_interval": config.frameInterval,
             "valid_start_time": config.validStartTime,
-            "valid_end_time": config.validEndTime,
+            "valid_end_time": validEndTimeJSON,
             "min_swing_duration": config.minSwingDuration,
             "max_swing_duration": config.maxSwingDuration,
             "filter_settings": [
