@@ -64,6 +64,10 @@ class VideoPlayerViewModel {
         return analysisEngine.detectedSwingStarts
     }
 
+    var detectedSwingIntervals: [(start: Double, end: Double)] {
+        return analysisEngine.detectedSwingIntervals
+    }
+
     // Detection parameters (delegate to engine)
     var minPeakHeight: Double {
         get { analysisEngine.minPeakHeight }

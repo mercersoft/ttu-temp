@@ -125,6 +125,17 @@ struct EvaluationMetrics {
     let matches: [(detected: Double, groundTruth: Double, error: Double)]
 }
 
+struct IntervalEvaluationMetrics {
+    let truePositives: Int
+    let falsePositives: Int
+    let falseNegatives: Int
+    let precision: Double
+    let recall: Double
+    let f1Score: Double
+    let meanIoU: Double
+    let matches: [(detectedStart: Double, detectedEnd: Double, gtStart: Double, gtEnd: Double, iou: Double)]
+}
+
 // MARK: - Main
 
 struct TTUConsole {
@@ -274,6 +285,75 @@ struct TTUConsole {
         )
     }
 
+    static func evaluateIntervals(detected: [(start: Double, end: Double)], groundTruth: [(start: Double, end: Double)], minIoU: Double = 0.3) -> IntervalEvaluationMetrics {
+        var matches: [(detectedStart: Double, detectedEnd: Double, gtStart: Double, gtEnd: Double, iou: Double)] = []
+        var usedGroundTruth = Set<Int>()
+        var usedDetected = Set<Int>()
+
+        // Helper function to calculate IoU (Intersection over Union) for time intervals
+        func calculateIoU(a: (start: Double, end: Double), b: (start: Double, end: Double)) -> Double {
+            let intersectionStart = max(a.start, b.start)
+            let intersectionEnd = min(a.end, b.end)
+            let intersection = max(0, intersectionEnd - intersectionStart)
+
+            let unionStart = min(a.start, b.start)
+            let unionEnd = max(a.end, b.end)
+            let union = unionEnd - unionStart
+
+            return union > 0 ? intersection / union : 0.0
+        }
+
+        // Find best matches based on IoU
+        for (detectedIdx, detectedInterval) in detected.enumerated() {
+            var bestMatch: (gtIdx: Int, iou: Double)? = nil
+
+            for (gtIdx, gtInterval) in groundTruth.enumerated() {
+                if usedGroundTruth.contains(gtIdx) { continue }
+
+                let iou = calculateIoU(a: detectedInterval, b: gtInterval)
+                if iou >= minIoU {
+                    if bestMatch == nil || iou > bestMatch!.iou {
+                        bestMatch = (gtIdx, iou)
+                    }
+                }
+            }
+
+            if let match = bestMatch {
+                let gtInterval = groundTruth[match.gtIdx]
+                matches.append((
+                    detectedStart: detectedInterval.start,
+                    detectedEnd: detectedInterval.end,
+                    gtStart: gtInterval.start,
+                    gtEnd: gtInterval.end,
+                    iou: match.iou
+                ))
+                usedGroundTruth.insert(match.gtIdx)
+                usedDetected.insert(detectedIdx)
+            }
+        }
+
+        let truePositives = matches.count
+        let falsePositives = detected.count - truePositives
+        let falseNegatives = groundTruth.count - truePositives
+
+        let precision = truePositives > 0 ? Double(truePositives) / Double(detected.count) : 0.0
+        let recall = truePositives > 0 ? Double(truePositives) / Double(groundTruth.count) : 0.0
+        let f1Score = (precision + recall) > 0 ? 2 * (precision * recall) / (precision + recall) : 0.0
+
+        let meanIoU = matches.isEmpty ? 0.0 : matches.map { $0.iou }.reduce(0, +) / Double(matches.count)
+
+        return IntervalEvaluationMetrics(
+            truePositives: truePositives,
+            falsePositives: falsePositives,
+            falseNegatives: falseNegatives,
+            precision: precision,
+            recall: recall,
+            f1Score: f1Score,
+            meanIoU: meanIoU,
+            matches: matches
+        )
+    }
+
     static func processVideo(url: URL, config: AnalysisConfig, groundTruth: GroundTruth?) async throws {
         print("Loading video: \(url.lastPathComponent)")
 
@@ -353,28 +433,71 @@ struct TTUConsole {
 
         // Evaluate against ground truth if provided
         var metrics: EvaluationMetrics? = nil
+        var intervalMetrics: IntervalEvaluationMetrics? = nil
+
         if let gt = groundTruth {
-            let gtStarts = gt.swings.map { $0.start }
-            metrics = evaluateDetection(detected: analysisEngine.detectedSwingStarts, groundTruth: gtStarts)
+            // Check if ground truth contains interval data (has end times)
+            let hasIntervals = gt.swings.first?.end != nil
 
-            print("\n=== EVALUATION ===")
-            print("Ground truth swings: \(gt.swings.count)")
-            print("Matches: \(metrics!.truePositives)")
-            print("False positives: \(metrics!.falsePositives)")
-            print("False negatives: \(metrics!.falseNegatives)")
-            print(String(format: "Precision: %.3f", metrics!.precision))
-            print(String(format: "Recall: %.3f", metrics!.recall))
-            print(String(format: "F1 Score: %.3f", metrics!.f1Score))
-            print(String(format: "Mean timing error: %.3fs", metrics!.meanTimingError))
+            if hasIntervals {
+                // Use interval-based evaluation
+                let gtIntervals = gt.swings.compactMap { swing -> (start: Double, end: Double)? in
+                    guard let end = swing.end else { return nil }
+                    return (start: swing.start, end: end)
+                }
 
-            if !metrics!.matches.isEmpty {
-                print("\nMatched swings:")
-                for (i, match) in metrics!.matches.enumerated() {
-                    print(String(format: "  %d: detected=%@, truth=%@, error=%.3fs",
-                                 i + 1,
-                                 formatTime(match.detected),
-                                 formatTime(match.groundTruth),
-                                 match.error))
+                intervalMetrics = evaluateIntervals(
+                    detected: analysisEngine.detectedSwingIntervals,
+                    groundTruth: gtIntervals
+                )
+
+                print("\n=== INTERVAL EVALUATION ===")
+                print("Ground truth swings: \(gtIntervals.count)")
+                print("Detected swings: \(analysisEngine.detectedSwingIntervals.count)")
+                print("Matches: \(intervalMetrics!.truePositives)")
+                print("False positives: \(intervalMetrics!.falsePositives)")
+                print("False negatives: \(intervalMetrics!.falseNegatives)")
+                print(String(format: "Precision: %.3f", intervalMetrics!.precision))
+                print(String(format: "Recall: %.3f", intervalMetrics!.recall))
+                print(String(format: "F1 Score: %.3f", intervalMetrics!.f1Score))
+                print(String(format: "Mean IoU: %.3f", intervalMetrics!.meanIoU))
+
+                if !intervalMetrics!.matches.isEmpty {
+                    print("\nMatched swing intervals:")
+                    for (i, match) in intervalMetrics!.matches.enumerated() {
+                        print(String(format: "  %d: detected=[%@-%@] truth=[%@-%@] IoU=%.3f",
+                                     i + 1,
+                                     formatTime(match.detectedStart),
+                                     formatTime(match.detectedEnd),
+                                     formatTime(match.gtStart),
+                                     formatTime(match.gtEnd),
+                                     match.iou))
+                    }
+                }
+            } else {
+                // Use timestamp-based evaluation (legacy)
+                let gtStarts = gt.swings.map { $0.start }
+                metrics = evaluateDetection(detected: analysisEngine.detectedSwingStarts, groundTruth: gtStarts)
+
+                print("\n=== EVALUATION ===")
+                print("Ground truth swings: \(gt.swings.count)")
+                print("Matches: \(metrics!.truePositives)")
+                print("False positives: \(metrics!.falsePositives)")
+                print("False negatives: \(metrics!.falseNegatives)")
+                print(String(format: "Precision: %.3f", metrics!.precision))
+                print(String(format: "Recall: %.3f", metrics!.recall))
+                print(String(format: "F1 Score: %.3f", metrics!.f1Score))
+                print(String(format: "Mean timing error: %.3fs", metrics!.meanTimingError))
+
+                if !metrics!.matches.isEmpty {
+                    print("\nMatched swings:")
+                    for (i, match) in metrics!.matches.enumerated() {
+                        print(String(format: "  %d: detected=%@, truth=%@, error=%.3fs",
+                                     i + 1,
+                                     formatTime(match.detected),
+                                     formatTime(match.groundTruth),
+                                     match.error))
+                    }
                 }
             }
         }
@@ -382,16 +505,37 @@ struct TTUConsole {
         // Print structured results summary for AI optimization
         print("\n=== RESULTS ===")
         print("Config: min_peak_height=\(config.minPeakHeight) peak_range=\(config.peakRange) smoothing_strength=\(config.smoothingStrength) frame_interval=\(config.frameInterval) time_bounds=[\(config.validStartTime), \(config.validEndTime)] swing_duration=[\(config.minSwingDuration), \(config.maxSwingDuration)]")
-        print("Detected: \(analysisEngine.detectedSwingStarts.count) swings at [\(analysisEngine.detectedSwingStarts.map { String(format: "%.2f", $0) }.joined(separator: ", "))]")
 
-        if let gt = groundTruth {
-            let gtStarts = gt.swings.map { $0.start }
-            print("Ground_Truth: \(gtStarts.count) swings at [\(gtStarts.map { String(format: "%.2f", $0) }.joined(separator: ", "))]")
+        if let im = intervalMetrics {
+            // Interval-based results
+            print("Detected: \(analysisEngine.detectedSwingIntervals.count) swing intervals")
+            for (i, interval) in analysisEngine.detectedSwingIntervals.enumerated() {
+                print("  [\(i+1)] \(String(format: "%.2f", interval.start)) - \(String(format: "%.2f", interval.end))")
+            }
 
-            if let m = metrics {
-                print(String(format: "Metrics: precision=%.3f recall=%.3f f1=%.3f mean_error=%.3fs tp=%d fp=%d fn=%d",
-                             m.precision, m.recall, m.f1Score, m.meanTimingError,
-                             m.truePositives, m.falsePositives, m.falseNegatives))
+            if let gt = groundTruth {
+                let gtIntervals = gt.swings.compactMap { swing -> (start: Double, end: Double)? in
+                    guard let end = swing.end else { return nil }
+                    return (start: swing.start, end: end)
+                }
+                print("Ground_Truth: \(gtIntervals.count) swing intervals")
+                print(String(format: "Metrics: precision=%.3f recall=%.3f f1=%.3f mean_iou=%.3f tp=%d fp=%d fn=%d",
+                             im.precision, im.recall, im.f1Score, im.meanIoU,
+                             im.truePositives, im.falsePositives, im.falseNegatives))
+            }
+        } else {
+            // Timestamp-based results (legacy)
+            print("Detected: \(analysisEngine.detectedSwingStarts.count) swings at [\(analysisEngine.detectedSwingStarts.map { String(format: "%.2f", $0) }.joined(separator: ", "))]")
+
+            if let gt = groundTruth {
+                let gtStarts = gt.swings.map { $0.start }
+                print("Ground_Truth: \(gtStarts.count) swings at [\(gtStarts.map { String(format: "%.2f", $0) }.joined(separator: ", "))]")
+
+                if let m = metrics {
+                    print(String(format: "Metrics: precision=%.3f recall=%.3f f1=%.3f mean_error=%.3fs tp=%d fp=%d fn=%d",
+                                 m.precision, m.recall, m.f1Score, m.meanTimingError,
+                                 m.truePositives, m.falsePositives, m.falseNegatives))
+                }
             }
         }
         print("=== END RESULTS ===\n")

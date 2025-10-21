@@ -33,6 +33,7 @@ public class TennisAnalysisEngine {
 
     // Swing detection results
     public var detectedSwingStarts: [Double] = []
+    public var detectedSwingIntervals: [(start: Double, end: Double)] = []
 
     // Detection parameters
     public var minPeakHeight: Double = 0.30  // Peak threshold (30% of max acceleration)
@@ -41,6 +42,7 @@ public class TennisAnalysisEngine {
     public var validEndTime: Double = Double.infinity  // Ignore events after this time
     public var minSwingDuration: Double = 0.4  // Minimum swing duration (seconds)
     public var maxSwingDuration: Double = 1.5  // Maximum swing duration (seconds)
+    public var minGapBetweenSwings: Double = 1.0  // Minimum time gap between end of one swing and start of next (seconds)
 
     public init() {}
 
@@ -61,6 +63,7 @@ public class TennisAnalysisEngine {
         cachedWristVelocityX.removeAll()
         cachedWristAcceleration.removeAll()
         detectedSwingStarts.removeAll()
+        detectedSwingIntervals.removeAll()
     }
 
     /// Process a raw pose frame and add filtered version
@@ -268,6 +271,7 @@ public class TennisAnalysisEngine {
     /// Detect acceleration peaks (swing starts) and wrist Y peaks (swing ends)
     public func detectSwings() {
         detectedSwingStarts.removeAll()
+        detectedSwingIntervals.removeAll()
 
         guard cachedWristAcceleration.count > 10 else {
             print("Acceleration peak detection: Not enough data")
@@ -323,12 +327,23 @@ public class TennisAnalysisEngine {
         var validSwingCount = 0
         var rejectedByDuration = 0
         var rejectedByOverlap = 0
+        var rejectedByGap = 0
 
         for (index, startPeak) in accelPeaks.enumerated() {
             print("  Swing \(index + 1) start: \(String(format: "%.2f", startPeak.time))s")
 
-            // Look for wrist Y peak within next 2 seconds, avoiding already-used ends
-            if let endTime = findNextWristYPeak(after: startPeak.time, maxLookAhead: 2.0, excluding: usedEndTimes, tolerance: endTimeTolerance) {
+            // Check minimum gap from previous swing
+            if let lastSwing = validSwings.last {
+                let gapFromPrevious = startPeak.time - lastSwing.end
+                if gapFromPrevious < minGapBetweenSwings {
+                    rejectedByGap += 1
+                    print("    → REJECTED (gap=\(String(format: "%.2f", gapFromPrevious))s < minimum \(minGapBetweenSwings)s from previous swing end)")
+                    continue
+                }
+            }
+
+            // Look for wrist Y peak within next 2.5 seconds, avoiding already-used ends
+            if let endTime = findNextWristYPeak(after: startPeak.time, maxLookAhead: 2.5, excluding: usedEndTimes, tolerance: endTimeTolerance) {
                 let duration = endTime - startPeak.time
 
                 // Validate swing duration
@@ -373,7 +388,12 @@ public class TennisAnalysisEngine {
             }
         }
 
-        print("  Valid swings: \(validSwingCount), Rejected by duration: \(rejectedByDuration), Rejected by overlap: \(rejectedByOverlap)")
+        print("  Valid swings: \(validSwingCount), Rejected by duration: \(rejectedByDuration), Rejected by gap: \(rejectedByGap), Rejected by overlap: \(rejectedByOverlap)")
+
+        // Filter swing intervals by valid time range
+        detectedSwingIntervals = validSwings.filter { swing in
+            swing.start >= validStartTime && swing.end <= validEndTime
+        }
 
         // Sort all events by time and extract timestamps
         let allTimestamps = allEvents.sorted { $0.time < $1.time }.map { $0.time }
@@ -390,6 +410,7 @@ public class TennisAnalysisEngine {
             print("  Filtered out \(filteredCount) events outside time range [\(validStartTime), \(validEndTime)]")
         }
         print("Detection complete: \(detectedSwingStarts.count) total events (from \(validSwingCount) valid swings, \(rejectedByDuration) rejected)")
+        print("  Swing intervals: \(detectedSwingIntervals.count)")
     }
 
     /// Find the next local maximum in wrist Y position after a given time, excluding already-used peaks

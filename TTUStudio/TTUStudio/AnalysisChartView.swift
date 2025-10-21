@@ -33,8 +33,8 @@ struct AnalysisChartView: View {
                     // Feature plots
                     featurePlots(in: geometry.size)
 
-                    // Detected swing start markers
-                    swingStartMarkers(in: geometry.size)
+                    // Detected swing interval markers (red=start, blue=end)
+                    swingIntervalMarkers(in: geometry.size)
 
                     // Axis labels
                     axisLabels(in: geometry.size)
@@ -230,29 +230,53 @@ struct AnalysisChartView: View {
         .position(x: padding + chartWidth - 50, y: topPadding + 60)
     }
 
-    // MARK: - Swing Start Markers
-    private func swingStartMarkers(in size: CGSize) -> some View {
+    // MARK: - Swing Interval Markers
+    private func swingIntervalMarkers(in size: CGSize) -> some View {
         let chartWidth = size.width - 2 * padding
         let chartHeight = size.height - padding - topPadding
 
         return ZStack {
-            // Peak markers (green)
-            ForEach(Array(viewModel.detectedSwingStarts.enumerated()), id: \.offset) { index, peakTime in
+            // Swing interval markers (red=START, blue=END)
+            ForEach(Array(viewModel.detectedSwingIntervals.enumerated()), id: \.offset) { index, interval in
                 if duration > 0 {
-                    let xPosition = padding + chartWidth * CGFloat(peakTime / duration)
+                    let startX = padding + chartWidth * CGFloat(interval.start / duration)
+                    let endX = padding + chartWidth * CGFloat(interval.end / duration)
 
-                    // Vertical dashed line
+                    // START marker - Red vertical line
                     Path { path in
-                        path.move(to: CGPoint(x: xPosition, y: topPadding))
-                        path.addLine(to: CGPoint(x: xPosition, y: topPadding + chartHeight))
+                        path.move(to: CGPoint(x: startX, y: topPadding))
+                        path.addLine(to: CGPoint(x: startX, y: topPadding + chartHeight))
                     }
-                    .stroke(Color.green, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                    .stroke(Color.red, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
 
-                    // Label at top
-                    Text("Peak \(index + 1)")
-                        .font(.system(size: 8, weight: .medium))
-                        .foregroundColor(.green)
-                        .position(x: xPosition, y: topPadding - 5)
+                    // START label
+                    Text("START")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundColor(.red)
+                        .position(x: startX, y: topPadding - 5)
+
+                    // END marker - Blue vertical line
+                    Path { path in
+                        path.move(to: CGPoint(x: endX, y: topPadding))
+                        path.addLine(to: CGPoint(x: endX, y: topPadding + chartHeight))
+                    }
+                    .stroke(Color.blue, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
+
+                    // END label
+                    Text("END")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundColor(.blue)
+                        .position(x: endX, y: topPadding - 5)
+
+                    // Swing number label in middle
+                    let midX = (startX + endX) / 2
+                    Text("\(index + 1)")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.primary)
+                        .padding(4)
+                        .background(Color(nsColor: .textBackgroundColor).opacity(0.8))
+                        .cornerRadius(4)
+                        .position(x: midX, y: topPadding + 15)
                 }
             }
         }
