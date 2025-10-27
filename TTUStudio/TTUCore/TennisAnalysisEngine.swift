@@ -88,6 +88,15 @@ public class TennisAnalysisEngine {
             return nil
         }
 
+        // If filtering is disabled, return raw data directly
+        if !filterSettings.filteringEnabled {
+            return PoseData(
+                frameNumber: raw.frameNumber,
+                timestamp: raw.timestamp,
+                detectedPoses: [primaryPose]
+            )
+        }
+
         var filteredJoints: [VNHumanBodyPoseObservation.JointName: DetectedPose.Joint] = [:]
 
         // Filter each joint

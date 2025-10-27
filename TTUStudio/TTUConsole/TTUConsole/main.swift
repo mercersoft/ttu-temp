@@ -31,7 +31,7 @@ struct SwingAnnotation: Codable {
 struct AnalysisConfig {
     var minPeakHeight: Double = 0.30
     var peakRange: Double = 0.5
-    var smoothingStrength: Double = 0.5
+    var smoothingStrength: Double = 0.5  // EXPERIMENT: Try 0.3, 0.4, 0.5, 0.6 with VNSequenceRequestHandler
     var frameInterval: Int = 2
     var validStartTime: Double = 0.0
     var validEndTime: Double = Double.infinity
@@ -39,6 +39,7 @@ struct AnalysisConfig {
     var maxSwingDuration: Double = 1.5
     var groundTruthPath: String? = nil
     var outputVideoPath: String? = nil
+    var filteringEnabled: Bool = true  // Kalman filtering is essential for derivative calculations
 
     static func parse(from arguments: [String]) -> (config: AnalysisConfig, videoPath: String?) {
         var config = AnalysisConfig()
@@ -382,10 +383,17 @@ struct TTUConsole {
         analysisEngine.minPeakHeight = config.minPeakHeight
         analysisEngine.peakRange = config.peakRange
         analysisEngine.filterSettings.smoothingStrength = config.smoothingStrength
+        analysisEngine.filterSettings.filteringEnabled = config.filteringEnabled
         analysisEngine.validStartTime = config.validStartTime
         analysisEngine.validEndTime = config.validEndTime
         analysisEngine.minSwingDuration = config.minSwingDuration
         analysisEngine.maxSwingDuration = config.maxSwingDuration
+
+        if !config.filteringEnabled {
+            print("Kalman filtering: DISABLED (using raw VNSequenceRequestHandler output)")
+        } else {
+            print("Kalman filtering: ENABLED (smoothing=\(config.smoothingStrength))")
+        }
 
         // Process video
         print("Processing video frames...")

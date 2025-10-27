@@ -17,6 +17,12 @@ public actor PoseDetectionService {
     // Cache the video orientation for this processing session
     private var videoOrientation: CGImagePropertyOrientation = .up
 
+    // Sequence handler for temporal coherence across frames
+    private var sequenceHandler: VNSequenceRequestHandler?
+
+    // Enable/disable sequence-based detection (set to false to use per-frame detection)
+    public var useSequenceHandler: Bool = true
+
     /// Process video and extract poses from every Nth frame
     /// progressHandler receives: (progress, status, poseData?)
     /// poseData is provided for each detected frame for incremental processing
@@ -41,6 +47,15 @@ public actor PoseDetectionService {
         if let transform = try? await videoTrack.load(.preferredTransform) {
             videoOrientation = cgImageOrientationFromTransform(transform)
             print("Video orientation detected: \(videoOrientation)")
+        }
+
+        // Initialize sequence handler for temporal coherence
+        if useSequenceHandler {
+            sequenceHandler = VNSequenceRequestHandler()
+            print("Using VNSequenceRequestHandler for temporal coherence")
+        } else {
+            sequenceHandler = nil
+            print("Using VNImageRequestHandler (per-frame detection)")
         }
 
         // Setup asset reader
@@ -114,15 +129,30 @@ public actor PoseDetectionService {
         let request = VNDetectHumanBodyPoseRequest()
         request.revision = VNDetectHumanBodyPoseRequestRevision1
 
-        // Pass orientation to Vision for correct pose detection
-        let handler = VNImageRequestHandler(
-            cvPixelBuffer: pixelBuffer,
-            orientation: videoOrientation,
-            options: [:]
-        )
-
         do {
-            try handler.perform([request])
+            // Try sequence handler first for temporal coherence
+            if let seqHandler = sequenceHandler {
+                do {
+                    try seqHandler.perform([request], on: pixelBuffer, orientation: videoOrientation)
+                } catch {
+                    // Fallback to image handler if sequence handler fails
+                    print("Sequence handler failed, falling back to image handler: \(error)")
+                    let imageHandler = VNImageRequestHandler(
+                        cvPixelBuffer: pixelBuffer,
+                        orientation: videoOrientation,
+                        options: [:]
+                    )
+                    try imageHandler.perform([request])
+                }
+            } else {
+                // Use per-frame image handler
+                let imageHandler = VNImageRequestHandler(
+                    cvPixelBuffer: pixelBuffer,
+                    orientation: videoOrientation,
+                    options: [:]
+                )
+                try imageHandler.perform([request])
+            }
 
             guard let observations = request.results else {
                 return nil

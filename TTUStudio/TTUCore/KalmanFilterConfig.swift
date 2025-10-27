@@ -119,6 +119,8 @@ public struct KalmanFilterConfig {
 @Observable
 public class FilterSettings {
     /// Master smoothing strength (0 = no filtering, 1 = maximum smoothing)
+    /// EXPERIMENT: With VNSequenceRequestHandler providing temporal coherence,
+    /// you may get better results with lower values (0.3-0.4) for more responsive tracking
     public var smoothingStrength: Double = 0.5
 
     /// Enable/disable Kalman filtering
