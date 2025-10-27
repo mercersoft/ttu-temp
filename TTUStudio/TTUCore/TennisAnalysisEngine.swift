@@ -2,7 +2,41 @@
 //  TennisAnalysisEngine.swift
 //  TTUCore
 //
-//  Tennis stroke analysis engine - pure business logic
+//  Tennis stroke analysis engine - detects and analyzes tennis swings from pose data.
+//
+//  ARCHITECTURE:
+//  1. Pose Processing: Raw pose data → Kalman filtering → Filtered pose data
+//  2. Feature Extraction: Filtered poses → Wrist position → Velocity → Acceleration
+//  3. Swing Detection: Acceleration peaks → Match wrist Y peaks → Validate duration/gaps
+//
+//  DETECTION ALGORITHM:
+//  Step 1: Find acceleration peaks (swing starts)
+//    - Compute wrist acceleration from filtered position data
+//    - Detect local maxima above threshold (30% of max acceleration)
+//    - Enforce minimum time between peaks (0.5s)
+//
+//  Step 2: Match wrist Y peaks (swing ends)
+//    - For each acceleration peak, search forward for wrist Y peak
+//    - Search window: 2.5 seconds after acceleration peak
+//    - Select highest Y value in window (top of follow-through)
+//
+//  Step 3: Validate swing intervals
+//    - Duration must be 0.4-1.5 seconds
+//    - Minimum 1.0s gap between end of one swing and start of next
+//    - No overlap with existing valid swings
+//
+//  COORDINATE SYSTEM:
+//  - Vision framework: Bottom-left origin, Y increases upward
+//  - Wrist Y peak = top of follow-through (highest point)
+//  - All positions normalized (0-1) range
+//
+//  KEY PARAMETERS:
+//  - minPeakHeight: 0.30 (30% of max acceleration)
+//  - peakRange: 0.5s (minimum time between acceleration peaks)
+//  - minSwingDuration: 0.4s
+//  - maxSwingDuration: 1.5s
+//  - minGapBetweenSwings: 1.0s
+//  - smoothingStrength: 0.4 (Kalman filter, lower = more responsive)
 //
 
 import Foundation
@@ -10,6 +44,7 @@ import Vision
 import CoreGraphics
 
 /// Core tennis analysis engine that processes pose data and detects swings
+/// This class is @Observable so SwiftUI views can reactively update when data changes
 @Observable
 public class TennisAnalysisEngine {
 
@@ -67,6 +102,16 @@ public class TennisAnalysisEngine {
     }
 
     /// Process a raw pose frame and add filtered version
+    ///
+    /// This is the main entry point for adding pose data to the engine.
+    /// Called once per detected frame during video processing.
+    ///
+    /// Process:
+    /// 1. Store raw pose data for reference
+    /// 2. Apply Kalman filtering to each joint
+    /// 3. Store filtered version for analysis
+    ///
+    /// - Parameter raw: Raw pose data from Vision framework (VNSequenceRequestHandler)
     public func processFrame(_ raw: PoseData) {
         // Store raw pose
         let rawIndex = rawPoseData.count
@@ -81,7 +126,22 @@ public class TennisAnalysisEngine {
         }
     }
 
-    /// Filter a single frame using Kalman filters
+    /// Filter a single frame using Kalman filters for smooth joint tracking
+    ///
+    /// Kalman filtering is ESSENTIAL for derivative calculations:
+    /// - Raw pose data has jitter/noise
+    /// - Computing velocity (1st derivative) amplifies noise
+    /// - Computing acceleration (2nd derivative) amplifies it further
+    /// - Without filtering, acceleration has extreme spikes (100x normal values)
+    ///
+    /// Each joint gets its own Kalman filter that tracks:
+    /// - Position: [x, y]
+    /// - Velocity: [vx, vy]
+    ///
+    /// Filter persists across frames for temporal coherence.
+    ///
+    /// - Parameter raw: Raw pose data for this frame
+    /// - Returns: Filtered pose data, or nil if no valid pose detected
     private func filterFrame(_ raw: PoseData) -> PoseData? {
         // Select primary pose (single person)
         guard let primaryPose = selectPrimaryPose(from: raw) else {
@@ -277,7 +337,39 @@ public class TennisAnalysisEngine {
 
     // MARK: - Swing Detection
 
-    /// Detect acceleration peaks (swing starts) and wrist Y peaks (swing ends)
+    /// Detect tennis swings using a two-stage peak detection algorithm
+    ///
+    /// ALGORITHM OVERVIEW:
+    /// This is the core swing detection method that identifies tennis strokes by finding
+    /// characteristic motion patterns in the wrist trajectory.
+    ///
+    /// Stage 1 - Find Acceleration Peaks (Swing Starts):
+    /// - Acceleration peaks correspond to the moment of maximum racket speed
+    /// - Detect local maxima in wrist acceleration signal
+    /// - Threshold: 30% of maximum acceleration across entire video
+    /// - Enforces minimum time between peaks (0.5s) to avoid double-detection
+    ///
+    /// Stage 2 - Match Wrist Y Peaks (Swing Ends):
+    /// - After acceleration peak, wrist continues upward in follow-through
+    /// - Search forward 2.5s for highest wrist Y position (top of follow-through)
+    /// - This gives us swing interval: [acceleration_peak, wrist_y_peak]
+    ///
+    /// Stage 3 - Validation:
+    /// - Duration must be 0.4-1.5 seconds (realistic swing timing)
+    /// - Minimum 1.0s gap between end of one swing and start of next
+    /// - No overlap with existing valid swings
+    ///
+    /// WHY THIS WORKS:
+    /// - Tennis swings have consistent biomechanics:
+    ///   1. Acceleration phase: Racket speeds up (we detect this peak)
+    ///   2. Contact: Ball impact (happens near acceleration peak)
+    ///   3. Follow-through: Arm continues upward (wrist Y peak)
+    /// - Timing constraints filter out false positives (gestures, preparation moves)
+    ///
+    /// OUTPUT:
+    /// - detectedSwingStarts: All detected timestamps (start + end for each swing)
+    /// - detectedSwingIntervals: [(start, end)] tuples for each valid swing
+    ///
     public func detectSwings() {
         detectedSwingStarts.removeAll()
         detectedSwingIntervals.removeAll()
@@ -292,7 +384,8 @@ public class TennisAnalysisEngine {
         print("  Wrist Y data points: \(cachedWristY.count)")
         print("  Parameters: minPeakHeight=\(minPeakHeight*100)%, peakRange=\(peakRange)s")
 
-        // Find global maximum for acceleration
+        // Find global maximum acceleration to set adaptive threshold
+        // This makes detection robust to different video qualities and camera distances
         let globalMax = cachedWristAcceleration.map { $0.value }.max() ?? 1.0
         let threshold = globalMax * minPeakHeight
 
@@ -300,6 +393,7 @@ public class TennisAnalysisEngine {
         print("  Threshold: \(String(format: "%.3f", threshold))")
 
         // Step 1: Find acceleration peaks (swing starts)
+        // Local maximum detection: point higher than both neighbors
         var accelPeaks: [(time: Double, value: Double)] = []
 
         for i in 1..<(cachedWristAcceleration.count - 1) {

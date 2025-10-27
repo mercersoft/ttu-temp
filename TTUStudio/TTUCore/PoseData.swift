@@ -2,13 +2,33 @@
 //  PoseData.swift
 //  TTUCore
 //
-//  Created by Philipp Schmid on 10/11/25.
+//  Core data structures for representing detected human poses from video frames.
+//
+//  DATA MODEL:
+//  - Each video frame can contain 0 or more detected people
+//  - Each person has 17 COCO keypoints (joints) with positions and confidence scores
+//  - Coordinates are normalized (0-1) with Vision framework's coordinate system:
+//      * Origin at BOTTOM-LEFT
+//      * X increases to the right
+//      * Y increases upward
+//  - NOTE: SwiftUI uses TOP-LEFT origin, so Y must be flipped when rendering
+//
+//  COORDINATE TRANSFORMATION:
+//  - Vision framework automatically handles video orientation when passed to VNImageRequestHandler
+//  - Raw pixel coordinates are converted to normalized (0-1) range
+//  - For rendering: CGPoint(x: joint.x * width, y: (1.0 - joint.y) * height)
+//
+//  FILTERING:
+//  - Head/face joints (nose, eyes, ears, neck) are excluded for tennis analysis
+//  - Only joints with confidence > 0.1 are included
+//  - Each frame processed independently, then Kalman filtering applied across frames
 //
 
 import Foundation
 import Vision
 
-/// Stores pose detection data for a single frame
+/// Stores pose detection data for a single video frame
+/// Can contain multiple people, though tennis analysis typically uses single-person tracking
 public struct PoseData {
     public let frameNumber: Int
     public let timestamp: Double

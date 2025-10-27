@@ -2,13 +2,44 @@
 //  KalmanFilterConfig.swift
 //  TTUCore
 //
-//  Configuration parameters for Kalman filtering of pose joints
+//  Configuration parameters for Kalman filtering of pose joints.
+//
+//  KALMAN FILTER BASICS:
+//  Kalman filter tracks position and velocity: state = [x, y, vx, vy]
+//  - Prediction: Estimate next position based on current velocity
+//  - Update: Correct estimate using new measurement
+//  - Trade-off: Process noise (Q) vs measurement noise (R)
+//
+//  KEY PARAMETERS:
+//  - measurementNoise (R): How much to trust observations
+//      * Low R = trust measurements, follow closely (responsive but jittery)
+//      * High R = distrust measurements, smooth more (stable but laggy)
+//
+//  - velocityProcessNoise (Q): Expected velocity change between frames
+//      * Low Q = assume constant velocity (smooth but can't track acceleration)
+//      * High Q = allow velocity changes (can track acceleration but less smooth)
+//
+//  - smoothingStrength: Global multiplier (0-1) that scales Q
+//      * 0.4 = recommended with VNSequenceRequestHandler (more responsive)
+//      * 0.5 = original default
+//      * Lower = more responsive but less smooth
+//
+//  JOINT-SPECIFIC TUNING:
+//  - Wrists: High Q (fast-moving, critical for swing detection)
+//  - Torso: Low Q (slow-moving, should be stable)
+//  - Each joint has custom R, Q, confidence thresholds
+//
+//  OUTLIER REJECTION:
+//  - maxInnovationDistance: Reject measurements too far from prediction
+//  - Prevents sudden jumps from detection errors
+//  - Wrists allow larger jumps (0.20) than torso (0.10)
 //
 
 import Foundation
 import Vision
 
 /// Configuration for a single joint's Kalman filter
+/// Each joint type (wrist, elbow, etc.) has custom parameters for optimal tracking
 public struct KalmanFilterConfig {
     /// Measurement noise variance (R)
     public var measurementNoise: Double

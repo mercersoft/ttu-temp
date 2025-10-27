@@ -2,12 +2,23 @@
 //  Matrix.swift
 //  TTUCore
 //
-//  Basic matrix operations for Kalman filtering
+//  Basic matrix and vector operations for Kalman filtering
+//
+//  This file provides lightweight matrix/vector types optimized for the specific
+//  dimensions used in 2D Kalman filtering (tracking X,Y positions and velocities).
+//
+//  State representation: [x, y, vx, vy] - position and velocity in 2D space
+//  Measurement: [x, y] - observed position only
 //
 
 import Foundation
 
-/// 2x2 matrix for measurement covariance and innovation
+// MARK: - Matrix Types
+
+/// 2x2 matrix used for:
+/// - Measurement covariance (R): Noise in observed position measurements
+/// - Innovation covariance (S): Prediction error covariance in measurement space
+/// - Computation of Kalman gain via matrix inversion
 public struct Matrix2x2 {
     var data: [[Double]]
 
@@ -20,11 +31,15 @@ public struct Matrix2x2 {
         return Matrix2x2([[1, 0], [0, 1]])
     }
 
+    /// Create a diagonal matrix with the same value on the diagonal
+    /// Used for uniform noise models (e.g., equal X and Y measurement noise)
     public static func scalar(_ value: Double) -> Matrix2x2 {
         return Matrix2x2([[value, 0], [0, value]])
     }
 
-    /// Matrix inverse for 2x2
+    /// Compute the inverse of this 2x2 matrix using the analytic formula
+    /// Returns nil if the matrix is singular (determinant near zero)
+    /// This is used to compute the Kalman gain: K = P*H^T * inv(S)
     public func inverse() -> Matrix2x2? {
         let det = data[0][0] * data[1][1] - data[0][1] * data[1][0]
         guard abs(det) > 1e-10 else { return nil }
