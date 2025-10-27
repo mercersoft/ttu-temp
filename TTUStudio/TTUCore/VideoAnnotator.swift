@@ -109,8 +109,6 @@ public actor VideoAnnotator {
 
         // Process frames
         var frameCount: Int = 0
-        var presentationTime = CMTime.zero
-        let frameDuration = CMTime(value: 1, timescale: CMTimeScale(frameRate))
         let totalFrames = Int(duration.seconds * Double(frameRate))
 
         while let sampleBuffer = readerOutput.copyNextSampleBuffer() {
@@ -118,7 +116,8 @@ public actor VideoAnnotator {
                 continue
             }
 
-            let timestamp = CMTimeGetSeconds(presentationTime)
+            // Use actual presentation timestamp from sample buffer (matches pose detection)
+            let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
 
             // Find pose data for this frame (from pre-processed engine data)
             let poseData = findNearestPose(at: timestamp, in: engine.filteredPoseData)
@@ -138,10 +137,11 @@ public actor VideoAnnotator {
                     try await Task.sleep(nanoseconds: 10_000_000) // 10ms
                 }
 
-                writerAdaptor.append(annotatedBuffer, withPresentationTime: presentationTime)
+                // Use actual sample buffer timestamp for perfect alignment
+                let actualPresentationTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                writerAdaptor.append(annotatedBuffer, withPresentationTime: actualPresentationTime)
             }
 
-            presentationTime = CMTimeAdd(presentationTime, frameDuration)
             frameCount += 1
 
             // Report progress
