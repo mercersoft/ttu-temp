@@ -2,11 +2,27 @@
 //  ContentView.swift
 //  TTUStudio
 //
-//  Created by Philipp Schmid on 10/11/25.
+//  Main application view with 60/40 split layout.
+//
+//  LAYOUT:
+//  - Top 60%: Video player + controls (play/pause, scrubbing, frame stepping, speed, file loading)
+//  - Bottom 40%: Analysis chart (wrist features, swing markers, synchronized playback indicator)
+//
+//  ARCHITECTURE:
+//  - Single @State viewModel shared across all child views
+//  - GeometryReader for responsive sizing
+//  - VStack divides vertical space proportionally
+//
+//  UI COMPONENTS:
+//  - VideoPlayerView: AVPlayer with skeleton overlay
+//  - VideoControlsView: Transport controls, timeline slider, file picker
+//  - AnalysisChartView: Multi-series chart with swing interval markers
 //
 
 import SwiftUI
 
+/// Root view for TTUStudio application
+/// Implements 60/40 split between video player and analysis chart
 struct ContentView: View {
     @State private var viewModel = VideoPlayerViewModel()
 

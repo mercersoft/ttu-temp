@@ -2,7 +2,56 @@
 //  main.swift
 //  TTUConsole
 //
-//  Created by Philipp Schmid on 10/13/25.
+//  Command-line tool for batch processing tennis videos with swing detection.
+//
+//  PURPOSE:
+//  TTUConsole is a headless CLI tool for analyzing tennis videos and generating:
+//  - JSON output with detected swing timestamps and feature data
+//  - Annotated videos with pose skeletons and swing markers
+//  - Evaluation metrics when ground truth data is provided
+//
+//  USAGE:
+//  ./TTUConsole <video_path> [--ground-truth <json>] [--output-video <path>]
+//
+//  ARCHITECTURE:
+//  1. Parse command-line arguments and load configuration
+//  2. Initialize PoseDetectionService (TTUCore) and TennisAnalysisEngine (TTUCore)
+//  3. Process video:
+//     - Extract poses using Vision framework (VNSequenceRequestHandler)
+//     - Apply Kalman filtering for smooth trajectories
+//     - Compute features (position, velocity, acceleration)
+//     - Detect swings using acceleration + wrist Y peak matching
+//  4. Evaluate against ground truth (if provided)
+//  5. Export results to JSON
+//  6. Generate annotated video (if requested)
+//
+//  GROUND TRUTH FORMAT:
+//  JSON file with swing intervals (start/end timestamps):
+//  {
+//    "video_file": "forehand8.MOV",
+//    "swings": [
+//      {"start": 9.00, "end": 10.06},
+//      {"start": 12.60, "end": 13.50},
+//      ...
+//    ]
+//  }
+//
+//  EVALUATION METRICS:
+//  - Interval-based: Uses IoU (Intersection over Union) to match detected swings
+//    with ground truth intervals. Requires min IoU of 0.3 for a match.
+//  - Precision: TP / (TP + FP) - How many detected swings are correct
+//  - Recall: TP / (TP + FN) - How many ground truth swings were detected
+//  - F1 Score: Harmonic mean of precision and recall
+//  - Mean IoU: Average temporal overlap quality for matched swings
+//
+//  OUTPUT FILES:
+//  - <video_name>.json: Complete analysis results (features, timestamps, metrics)
+//  - <output_path>.MOV: Annotated video with pose overlays (if --output-video specified)
+//
+//  PERFORMANCE:
+//  - Pose detection: 5-10fps (M1/M2 Macs)
+//  - Video annotation: ~2x realtime
+//  - Total: ~3-5 minutes for a 1-minute video
 //
 
 import Foundation
@@ -10,6 +59,9 @@ import AVFoundation
 import TTUCore
 
 // MARK: - Ground Truth Models
+
+/// Ground truth data loaded from JSON file for evaluation
+/// Supports both legacy format (start-only) and interval format (start+end)
 
 struct GroundTruth: Codable {
     let videoFile: String
@@ -28,6 +80,25 @@ struct SwingAnnotation: Codable {
 
 // MARK: - Configuration
 
+/// Configuration for swing detection algorithm and video processing
+///
+/// DETECTION PARAMETERS (tuned experimentally on forehand8.MOV):
+/// - minPeakHeight: 0.30 (30% of max acceleration) - Lower = more sensitive, more false positives
+/// - peakRange: 0.5s - Minimum time between acceleration peaks to avoid double-detection
+/// - smoothingStrength: 0.4 - Optimal with VNSequenceRequestHandler (0.3-0.6 range tested)
+/// - minSwingDuration: 0.4s - Realistic minimum swing time
+/// - maxSwingDuration: 1.5s - Realistic maximum swing time
+///
+/// PROCESSING PARAMETERS:
+/// - frameInterval: 2 - Process every 2nd frame (30fps from 60fps video)
+/// - filteringEnabled: true - REQUIRED for derivative calculations (acceleration)
+///
+/// TIME BOUNDS:
+/// - validStartTime/validEndTime: Analyze only specific portion of video
+///
+/// EVALUATION:
+/// - groundTruthPath: JSON file with manual annotations for metric calculation
+/// - outputVideoPath: Where to save annotated video with overlays
 struct AnalysisConfig {
     var minPeakHeight: Double = 0.30
     var peakRange: Double = 0.5

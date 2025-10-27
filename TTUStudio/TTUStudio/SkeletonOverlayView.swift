@@ -2,13 +2,41 @@
 //  SkeletonOverlayView.swift
 //  TTUStudio
 //
-//  Created by Philipp Schmid on 10/11/25.
+//  SwiftUI overlay for rendering detected pose skeletons on top of video.
+//
+//  RENDERING:
+//  - Draws colored circles for each detected joint
+//  - Joint colors: Blue (left), Orange (right), Green (center)
+//  - Size: 8x8 points per joint
+//
+//  COORDINATE TRANSFORMATION:
+//  - Vision framework: Normalized (0-1), bottom-left origin
+//  - SwiftUI: Points, top-left origin
+//  - Transformation: Y-flip + aspect ratio calculation
+//
+//  CRITICAL: Vision already handles video orientation via VNSequenceRequestHandler
+//  We only need to:
+//  1. Calculate video display rect (aspect fit within view)
+//  2. Map normalized coords to display rect
+//  3. Flip Y axis: Vision Y=0 (bottom) → SwiftUI Y=height (bottom)
+//
+//  JOINT VISIBILITY:
+//  - Controlled by visibleJoints set (from JointVisibilityControls)
+//  - Allows toggling individual joints on/off
+//  - Useful for focusing on specific body parts
+//
+//  PERFORMANCE:
+//  - Lightweight: Only draws visible joints
+//  - Updates at video playback rate (~60fps)
+//  - Query pose by timestamp from viewModel
 //
 
 import SwiftUI
 import Vision
 import TTUCore
 
+/// Transparent overlay view that renders pose skeleton joints on top of video
+/// Handles coordinate transformation from Vision (normalized, bottom-left) to SwiftUI (points, top-left)
 struct SkeletonOverlayView: View {
     let poseData: PoseData?
     let videoSize: CGSize

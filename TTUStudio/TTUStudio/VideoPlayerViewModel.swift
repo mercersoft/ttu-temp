@@ -2,7 +2,42 @@
 //  VideoPlayerViewModel.swift
 //  TTUStudio
 //
-//  Created by Philipp Schmid on 10/11/25.
+//  View model for tennis video player with real-time pose detection and swing analysis.
+//
+//  ARCHITECTURE:
+//  This is the central coordination point for TTUStudio GUI, managing:
+//  - Video playback (AVPlayer)
+//  - Pose detection orchestration (PoseDetectionService from TTUCore)
+//  - Tennis analysis (TennisAnalysisEngine from TTUCore)
+//  - UI state synchronization (@Observable for SwiftUI reactivity)
+//
+//  DATA FLOW:
+//  1. User loads video → triggers pose detection
+//  2. PoseDetectionService extracts poses asynchronously
+//  3. Each detected pose → TennisAnalysisEngine.processFrame()
+//     - Applies Kalman filtering
+//     - Stores raw and filtered poses
+//  4. When pose detection completes → computeSwingFeatures()
+//     - Extract wrist positions
+//     - Compute velocity (1st derivative)
+//     - Compute acceleration (2nd derivative)
+//  5. detectSwings() finds swing events
+//  6. UI updates reactively via @Observable
+//
+//  PLAYBACK SYNCHRONIZATION:
+//  - AVPlayer time observer updates currentTime at ~60fps
+//  - Chart and skeleton overlay query pose data by timestamp
+//  - Perfect frame alignment using actual presentation timestamps
+//
+//  THREADING:
+//  - @MainActor: All UI updates happen on main thread
+//  - PoseDetectionService runs on background actor
+//  - Progress updates marshalled to main thread via Task { @MainActor in ... }
+//
+//  STATE MANAGEMENT:
+//  - @Observable macro: SwiftUI views auto-update when properties change
+//  - No manual ObservableObject/Publishers needed
+//  - Delegation pattern: Exposes TennisAnalysisEngine properties for convenience
 //
 
 import SwiftUI
@@ -11,6 +46,10 @@ import Combine
 import Vision
 import TTUCore
 
+/// Main view model for TTUStudio video player
+/// Coordinates video playback, pose detection, and swing analysis
+/// @MainActor ensures all UI updates happen on main thread
+/// @Observable enables automatic SwiftUI view updates
 @MainActor
 @Observable
 class VideoPlayerViewModel {

@@ -2,11 +2,43 @@
 //  AnalysisChartView.swift
 //  TTUStudio
 //
-//  Created by Philipp Schmid on 10/11/25.
+//  Custom chart view for displaying tennis stroke analysis features.
+//
+//  RENDERED FEATURES:
+//  - Wrist X Position (cyan): Horizontal wrist movement (normalized 0-1)
+//  - Wrist Y Position (green): Vertical wrist movement (normalized 0-1)
+//  - Wrist Velocity (blue): Speed of wrist movement
+//  - Wrist Acceleration (orange/red): Rate of velocity change (swing detection signal)
+//
+//  SWING MARKERS:
+//  - Red dashed lines: "START" (acceleration peak)
+//  - Blue dashed lines: "END" (wrist Y peak / top of follow-through)
+//  - Swing number displayed between START and END
+//
+//  SYNCHRONIZED PLAYBACK:
+//  - Vertical yellow line moves with video playback
+//  - Position calculated from currentTime/duration ratio
+//  - Updates at ~60fps via AVPlayer time observer
+//
+//  COORDINATE SYSTEM:
+//  - X axis: Time (0 to video duration in seconds)
+//  - Y axis: Value (0.0 to 1.0, normalized)
+//  - Origin: Bottom-left (standard chart convention)
+//
+//  RENDERING ARCHITECTURE:
+//  - Custom SwiftUI Path-based rendering for performance
+//  - ZStack layering: Grid → Axes → Feature plots → Swing markers → Labels → Indicator
+//  - GeometryReader for responsive sizing
+//
+//  PERFORMANCE:
+//  - Efficient: Only redraws when currentTime changes
+//  - No heavy frameworks (native SwiftUI Path/Shape rendering)
 //
 
 import SwiftUI
 
+/// Custom chart displaying wrist features and detected swing intervals
+/// Synchronized with video playback via vertical indicator line
 struct AnalysisChartView: View {
     var viewModel: VideoPlayerViewModel
     var currentTime: Double
